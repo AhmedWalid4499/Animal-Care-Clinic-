@@ -6,7 +6,7 @@ Status, 5 Nov 2026:
 - **Phase 5 built and tested locally** (devices, temporary passwords / reset / invite, pre-diagnosis queue): `scripts/sync-test.mjs` passes 23/23.
 - **Phase 2 (offline) built and tested locally:** `scripts/sync-test.mjs` passes 31/31, including two laptops working with the server unreachable and ending identical.
 - **Phase 4 built and tested locally:** files on the volume, nightly backup (volume + off-site bucket) with a tested restore, phone install, live check. `scripts/sync-test.mjs` passes 35/35. Ahmed's part: the R2 bucket and the live-check secrets (`docs/RAILWAY-SETUP.md`).
-- **Phase 6 (28 Nov) built and tested locally:** Teams-style chat (photos, files, timestamps, seen), voice calls, people cards. See **Phase 6** below.
+- **Phase 6 (28 Nov) built and tested locally:** Teams-style chat (photos, files, timestamps, seen), voice calls, people cards. `scripts/sync-test.mjs` passes 44/44; acceptance 17/17; walkthrough OK. See **Phase 6** below.
 - Open points are at the end.
 
 ## What Ahmed asked for
