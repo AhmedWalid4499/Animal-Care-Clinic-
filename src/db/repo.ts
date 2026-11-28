@@ -99,13 +99,14 @@ export function changeOwnPassword(id: string, password: string) {
   return get<User>('SELECT * FROM users WHERE id = ?', [id])!;
 }
 /** A password given by the Admin (new user, or typed in the user dialog) is temporary: the person replaces it. */
-export function saveUser(d: { name: string; email: string; roles: Role[]; locale: 'ar' | 'en'; is_active: boolean; password?: string }, id?: string) {
+export function saveUser(d: { name: string; email: string; roles: Role[]; locale: 'ar' | 'en'; is_active: boolean; password?: string; answers_calls?: boolean }, id?: string) {
   return tx(() => {
     if (!d.roles.length) throw new Error('ROLE_REQUIRED');
     const role = highestRole(d.roles);
     const values: Record<string, unknown> = {
       name: d.name.trim(), email: d.email.trim(), role, roles: ROLES.filter((r) => d.roles.includes(r)).join(','), locale: d.locale, is_active: d.is_active ? 1 : 0,
     };
+    if (d.answers_calls !== undefined) values.answers_calls = d.answers_calls ? 1 : 0;
     if (d.password) {
       values.password_hash = bcrypt.hashSync(d.password, 10);
       values.must_change_password = 1;

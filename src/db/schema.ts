@@ -6,7 +6,7 @@ import type { Database } from 'sql.js';
 //  * timestamps are ISO-8601 text; dates-only (date_of_birth) are 'YYYY-MM-DD';
 //  * vaccine_types.species is a comma-separated list ('DOG,CAT') instead of a Postgres array;
 //  * attachments keep the file bytes in attachment_blobs so one .sqlite file is the whole backup.
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 // HAMSTER, TURTLE: added 20 Nov 2026 with the Body tab (change request, Ahmed), schema v23.
 const species = `'DOG','CAT','BIRD','RABBIT','REPTILE','HAMSTER','TURTLE','OTHER'`;
@@ -427,6 +427,7 @@ CREATE TABLE users (
   must_change_password INTEGER NOT NULL DEFAULT 0,
   lab_name TEXT,
   ${userCard},
+  answers_calls INTEGER NOT NULL DEFAULT 0,
   ${ts}
 );
 
@@ -809,6 +810,8 @@ ${v22Cols}`,
   `,
   // v27 (28 Nov 2026, change request): profile cards for the staff chat. The chat itself lives on the clinic server.
   27: userCard.split(',\n').map((c) => `ALTER TABLE users ADD COLUMN ${c.trim()};`).join('\n'),
+  // v28 (28 Nov 2026, change request): who answers when an owner calls the clinic from their page (the Admin ticks it).
+  28: `ALTER TABLE users ADD COLUMN answers_calls INTEGER NOT NULL DEFAULT 0;`,
 };
 
 /** Tables included in the one-click export, in dependency order. */

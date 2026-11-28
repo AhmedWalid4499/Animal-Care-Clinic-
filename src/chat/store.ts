@@ -8,11 +8,14 @@ import { ApiError, apiBytes, apiCall, clockOffsetMs, currentUserId, isOnlineLink
 export const MAX_CHAT_FILE = 25 * 1024 * 1024; // same as the server (server/files.mjs MAX_FILE)
 export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 
-export interface ChatFile { id: string; name: string; mime: string | null; size: number; width?: number; height?: number }
+/** duration: seconds, for a voice message (recorded audio often reports no length of its own). */
+export interface ChatFile { id: string; name: string; mime: string | null; size: number; width?: number; height?: number; duration?: number }
 export type MessageKind = 'text' | 'file' | 'call' | 'system';
 export interface ChatMessage {
   id: string; conversation_id: string; seq: number; sender_id: string; kind: MessageKind; body: string | null; file: ChatFile | null;
   reactions: Record<string, string[]>; created_at: string; edited_at: string | null; deleted_at: string | null;
+  /** @-mentions: user ids, or '*' for everyone in the chat. */
+  mentions?: string[];
   /** Only on this device, while the server hasn't got it yet. */
   status?: 'sending' | 'failed';
 }
@@ -21,6 +24,8 @@ export type ConversationKind = 'direct' | 'group' | 'clinic';
 export interface Conversation {
   id: string; kind: ConversationKind; title: string | null; created_by: string | null; created_at: string; last_seq: number;
   members: ChatMember[]; last_message: ChatMessage | null; unread: number;
+  /** Unread messages that @-mention me (or everyone): the "@" on the chat in the list. */
+  mention_unread?: number;
 }
 export interface Presence { state: 'online' | 'away' | 'offline'; in_call: boolean; last_seen: string | null }
 export interface Thread { list: ChatMessage[]; more: boolean; loading: boolean; loaded: boolean }
@@ -95,6 +100,8 @@ export function otherMember(c: Conversation, myId = me()): string | null {
   if (c.kind !== 'direct') return null;
   return c.members.find((m) => m.user_id !== myId)?.user_id ?? myId;
 }
+/** Does this message @-mention me (by name, or everyone)? */
+export const mentionsMe = (m: ChatMessage, myId = me()) => !!m.mentions?.length && !!myId && m.sender_id !== myId && (m.mentions.includes(myId) || m.mentions.includes('*'));
 const callStatus = (m: ChatMessage) => {
   try {
     return (JSON.parse(m.body ?? '{}') as { status?: string }).status ?? null;
@@ -213,7 +220,10 @@ function receive(m: ChatMessage) {
     // Answered or declined calls were read by both people; a missed call stays unread for the one who missed it.
     const readAlready = m.kind === 'call' && callStatus(m) !== 'missed';
     if (mine || readAlready) next.members = c.members.map((x) => (x.user_id === me() ? { ...x, last_read_seq: m.seq } : x));
-    else next.unread = (c.unread || 0) + 1;
+    else {
+      next.unread = (c.unread || 0) + 1;
+      if (mentionsMe(m)) next.mention_unread = (c.mention_unread || 0) + 1;
+    }
   } else if (c.last_message?.id === m.id || (c.last_message?.status && mine)) {
     next.last_message = m;
   }
@@ -298,8 +308,8 @@ onLive((m) => {
       const seq = Number(m.seq);
       const members = c.members.map((x) => (x.user_id === m.userId && x.last_read_seq < seq ? { ...x, last_read_seq: seq, last_read_at: String(m.at) } : x));
       // Read on another of my devices: no longer unread here either.
-      const unread = m.userId === me() && seq >= c.last_seq ? 0 : c.unread;
-      S.conversations.set(c.id, { ...c, members, unread });
+      const caughtUp = m.userId === me() && seq >= c.last_seq;
+      S.conversations.set(c.id, { ...c, members, unread: caughtUp ? 0 : c.unread, mention_unread: caughtUp ? 0 : c.mention_unread });
       emit();
       break;
     }
@@ -349,14 +359,14 @@ export async function markRead(id: string) {
   const my = c?.members.find((x) => x.user_id === me());
   if (!c || !my) return;
   if (my.last_read_seq >= c.last_seq) {
-    if (c.unread) {
-      S.conversations.set(id, { ...c, unread: 0 });
+    if (c.unread || c.mention_unread) {
+      S.conversations.set(id, { ...c, unread: 0, mention_unread: 0 });
       emit();
     }
     return;
   }
   const seq = c.last_seq;
-  S.conversations.set(id, { ...c, unread: 0, members: c.members.map((x) => (x.user_id === me() ? { ...x, last_read_seq: seq, last_read_at: new Date().toISOString() } : x)) });
+  S.conversations.set(id, { ...c, unread: 0, mention_unread: 0, members: c.members.map((x) => (x.user_id === me() ? { ...x, last_read_seq: seq, last_read_at: new Date().toISOString() } : x)) });
   emit();
   await apiCall(`/api/chat/conversations/${id}/read`, { method: 'POST', body: JSON.stringify({ seq }) }).catch(() => {});
 }
@@ -368,10 +378,10 @@ export function seenBy(c: Conversation, m: ChatMessage, myId = me()): ChatMember
 
 // ---------------------------------------------------------------- sending
 const pendingFiles = new Map<string, { bytes: Uint8Array; uploaded: boolean }>(); // message id → bytes until sent
-function draft(conversationId: string, p: { kind: MessageKind; body?: string | null; file?: ChatFile | null }): ChatMessage {
+function draft(conversationId: string, p: { kind: MessageKind; body?: string | null; file?: ChatFile | null; mentions?: string[] }): ChatMessage {
   return {
     id: crypto.randomUUID(), conversation_id: conversationId, seq: 0, sender_id: me() ?? '', kind: p.kind, body: p.body ?? null, file: p.file ?? null,
-    reactions: {}, created_at: new Date(Date.now() + clockOffsetMs()).toISOString(), edited_at: null, deleted_at: null, status: 'sending',
+    reactions: {}, mentions: p.mentions ?? [], created_at: new Date(Date.now() + clockOffsetMs()).toISOString(), edited_at: null, deleted_at: null, status: 'sending',
   };
 }
 function addPending(m: ChatMessage) {
@@ -402,7 +412,7 @@ async function deliver(m: ChatMessage) {
     }
     const r = await apiCall<{ message: ChatMessage }>(`/api/chat/conversations/${m.conversation_id}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ id: m.id, body: m.body, file: m.file ? { id: m.file.id, width: m.file.width, height: m.file.height } : null }),
+      body: JSON.stringify({ id: m.id, body: m.body, mentions: m.mentions ?? [], file: m.file ? { id: m.file.id, width: m.file.width, height: m.file.height, duration: m.file.duration } : null }),
     });
     pendingFiles.delete(m.id);
     receive(r.message);
@@ -421,10 +431,10 @@ export function retry(m: ChatMessage) {
   void deliver(m);
 }
 
-export function sendText(conversationId: string, text: string) {
+export function sendText(conversationId: string, text: string, mentions: string[] = []) {
   const body = text.replace(/\s+$/, '');
   if (!body.trim()) return;
-  const m = draft(conversationId, { kind: 'text', body });
+  const m = draft(conversationId, { kind: 'text', body, mentions });
   addPending(m);
   void deliver(m);
 }
@@ -440,14 +450,14 @@ async function imageSize(blob: Blob): Promise<{ width?: number; height?: number 
   }
 }
 /** A photo or file: shown at once (photos from this device's copy), uploaded, then sent. */
-export async function sendFile(conversationId: string, file: { name: string; bytes: Uint8Array; mime: string }, caption = ''): Promise<'ok' | 'too-big'> {
+export async function sendFile(conversationId: string, file: { name: string; bytes: Uint8Array; mime: string; duration?: number }, caption = ''): Promise<'ok' | 'too-big'> {
   if (file.bytes.length > MAX_CHAT_FILE) return 'too-big';
   const id = crypto.randomUUID();
   const mime = file.mime || 'application/octet-stream';
   const blob = new Blob([file.bytes as BlobPart], { type: mime });
   const dims = mime.startsWith('image/') ? await imageSize(blob) : {};
   fileUrls.set(id, URL.createObjectURL(blob));
-  const m = draft(conversationId, { kind: 'file', body: caption.trim() ? caption : null, file: { id, name: file.name, mime, size: file.bytes.length, ...dims } });
+  const m = draft(conversationId, { kind: 'file', body: caption.trim() ? caption : null, file: { id, name: file.name, mime, size: file.bytes.length, ...dims, ...(file.duration ? { duration: file.duration } : {}) } });
   pendingFiles.set(m.id, { bytes: file.bytes, uploaded: false });
   addPending(m);
   void deliver(m);
@@ -464,8 +474,8 @@ export function typing(conversationId: string) {
 }
 
 // ---------------------------------------------------------------- edit, delete, react
-export async function editMessage(m: ChatMessage, body: string) {
-  const r = await apiCall<{ message: ChatMessage }>(`/api/chat/messages/${m.id}`, { method: 'POST', body: JSON.stringify({ body }) });
+export async function editMessage(m: ChatMessage, body: string, mentions: string[] = m.mentions ?? []) {
+  const r = await apiCall<{ message: ChatMessage }>(`/api/chat/messages/${m.id}`, { method: 'POST', body: JSON.stringify({ body, mentions }) });
   receive(r.message);
 }
 export async function deleteMessage(m: ChatMessage) {

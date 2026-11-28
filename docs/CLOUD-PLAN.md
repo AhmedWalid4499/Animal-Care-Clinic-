@@ -259,8 +259,16 @@ their own cards (Teams style)".
 | Backup | `server/backup.mjs` | Chat tables are in the nightly backup and restored with `RESTORE_FROM`. |
 | Tests | `scripts/sync-test.mjs` "phase7" | Two desktop apps: card edit reaches the other laptop; message A → B, unread badge, timestamp, Sent → Seen, typing, reply; photo shown and PDF opened with the same bytes; Reception can't read the 1:1 chat or its files; group chat with a phone push; a real call with audio both ways, mute, hang up, logged; declined and missed calls; chat back after a restore. |
 
-Not in Phase 7 (say if wanted): group voice calls (3+ people), video calls and screen sharing, voice messages,
-message search, replying to / quoting one message, chat on a laptop without the clinic server.
+### Added 28 Nov 2026 (Ahmed, change requests): @-mentions, voice messages, owners calling the clinic
+
+| Piece | Where | Notes |
+|---|---|---|
+| @-mentions | `chat_messages.mentions` (jsonb), `src/screens/ChatExtras.tsx` | In groups and the Whole clinic channel, typing `@` opens a list of the chat's people (and *everyone*); ↑ ↓ Enter pick. The server keeps only members of the chat (never yourself; *everyone* not in 1:1 chats). The mentioned person sees the mention highlighted, an **@** on the chat in the list until they read it (`mention_unread`), and a "Sara mentioned you" notification / phone push. Do not disturb still silences it. |
+| Voice messages | `useVoiceRecorder`, `VoicePlayer` | With the message box empty, the send button is a microphone: press, talk (timer, cancel), send (up to 5 minutes). Recorded as WebM Opus (MP4 on Safari), ~32 kbit/s, sent like a file (`file.duration`, as recorded audio has no readable length). Plays in the chat with play / pause, a progress bar to tap, and the time. |
+| Owners calling the clinic | `server/calls.mjs` (owner calls), `/o/<token>/call`, `server/portal-page.mjs`, users schema v28 `answers_calls` | Owner page → **Call over the internet** (free, audio only, WebRTC like staff calls). Shown only when the Admin ticked **Answers customer calls** for someone (Settings → Users), and only in opening hours (`clinicOpenNow` in `server/booking.mjs`: the same hours as online booking, Sat–Wed 5–10 PM Cairo; outside them the page says when, and the server refuses a call). It rings every ticked person who is signed in, not on Do not disturb and not in a call; the first to answer takes it (the others stop ringing). Staff see "Customer call", the owner's name and pets, and **Open the owner's record**. If nobody answers in 45 s (or everyone declines), the owner is told and offered WhatsApp, and each ticked person gets a **Missed customer call** notification (bell + phone push, kind `ownercall`) with the phone number to call back. Only owners with a page link can call (no public number, no strangers). |
+
+Not in Phase 7 (say if wanted): group voice calls (3+ people), video calls and screen sharing, message search,
+replying to / quoting one message, chat on a laptop without the clinic server, calls from the public clinic page.
 
 ## Scope impact (SCOPE §10)
 

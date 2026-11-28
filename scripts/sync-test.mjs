@@ -119,7 +119,7 @@ Object.assign(process.env, {
 let server = null;
 function startServer(extraEnv = {}, entry = 'server/index.mjs') {
   // ICE_SERVERS=[]: the two test laptops reach each other directly, so calls need no STUN server on the internet.
-  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ICE_SERVERS: '[]', ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ICE_SERVERS: '[]', OWNER_CALLS_ANY_TIME: '1', ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   server.stderr.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   return until(async () => (await fetch(`${SERVER}/health`)).ok, 15_000);
@@ -1603,6 +1603,117 @@ await step('phase7: declined and missed calls', async () => {
   check('call-missed', 'A declined call tells the caller; a call to someone not signed in shows as a missed call in their chat',
     !!declined.v && !!unavailable.v && !!r.v && missedForDesk && (await chatCount()) === before + 2,
     `A was told: "${declinedText}", then "${unavailableText}"; recorded: ${JSON.stringify(r.v)}; Reception has an unread missed call: ${missedForDesk}`);
+  chatMessagesBeforeBackup = await chatCount();
+});
+
+// ---------------------------------------------------------------- @-mentions, voice messages, owners calling (28 Nov 2026)
+await step('phase7: @-mention', async () => {
+  const doctorUid = await userId('doctor@test.local');
+  const group = (await pool.query("SELECT id FROM chat_conversations WHERE title = 'Front desk'")).rows[0].id;
+  await go(B, '#/chat');
+  await go(A, `#/chat/${group}`);
+  await A.win.waitForSelector('.composer textarea');
+  await A.win.locator('.composer textarea').pressSequentially('Please check Luna @Dr', { delay: 20 });
+  const picker = await until(async () => (await A.win.locator('.mention-pick button').count()) > 0, 5000, 100);
+  const choice = picker.v ? (await A.win.locator('.mention-pick button.on').innerText()).trim() : '';
+  await A.win.keyboard.press('Enter'); // picks the person
+  await A.win.locator('.composer textarea').pressSequentially('before the surgery', { delay: 10 });
+  await A.win.keyboard.press('Enter'); // sends
+  const at = await until(async () => (await B.win.locator('.chat-item', { hasText: 'Front desk' }).locator('.ci-at').count()) === 1, 10_000, 100);
+  await B.win.locator('.chat-item', { hasText: 'Front desk' }).click();
+  const highlighted = await until(async () => /Dr\. Assistant/.test(await B.win.locator('.msg.mentions-me .mention.me').last().innerText({ timeout: 300 })), 10_000, 100);
+  const stored = (await pool.query("SELECT mentions FROM chat_messages WHERE body LIKE 'Please check Luna%' ORDER BY seq DESC LIMIT 1")).rows[0]?.mentions ?? [];
+  const cleared = await until(async () => (await B.win.locator('.chat-item', { hasText: 'Front desk' }).locator('.ci-at').count()) === 0, 5000, 100);
+  await B.win.screenshot({ path: path.join(out, 'B-mention.png') });
+  check('chat-mention', '@-mentions: typing @ offers the chat’s people; the person mentioned sees an "@" on the chat and the mention highlighted',
+    !!picker.v && /Dr\. Assistant/.test(choice) && !!at.v && !!highlighted.v && stored.length === 1 && stored[0] === doctorUid && !!cleared.v,
+    `picker offered "${choice}"; "@" on the Doctor's chat list after ${at.ms} ms; highlighted on laptop B: ${!!highlighted.v}; stored mentions: ${JSON.stringify(stored)}; "@" gone once read: ${!!cleared.v}`);
+});
+
+await step('phase7: voice message', async () => {
+  await go(A, `#/chat/${dmId}`);
+  await go(B, `#/chat/${dmId}`);
+  await B.win.waitForSelector('.composer .send.mic');
+  await B.win.locator('.composer .send.mic').click();
+  await B.win.waitForSelector('.rec-bar', { timeout: 5000 });
+  await sleep(2200);
+  await B.win.locator('.rec-bar .rec-send').click();
+  const onA = await until(async () => (await A.win.locator('.msg.theirs .voice').count()) > 0, 15_000, 100);
+  const row = (await pool.query("SELECT file FROM chat_messages WHERE file->>'mime' LIKE 'audio/%' ORDER BY seq DESC LIMIT 1")).rows[0]?.file;
+  const shown = onA.v ? (await A.win.locator('.msg.theirs .voice .voice-time').last().innerText()).trim() : '';
+  await A.win.locator('.msg.theirs .voice .voice-play').last().click();
+  await sleep(1300);
+  const played = await A.win.locator('.msg.theirs .voice audio').last().evaluate((a) => a.currentTime).catch(() => 0);
+  await A.win.screenshot({ path: path.join(out, 'A-voice.png') });
+  check('chat-voice', 'Voice messages: record in the message box, send; the other laptop shows the length and plays it',
+    !!onA.v && !!row && row.duration >= 1.5 && row.duration <= 4 && /^0:0[1-4]$/.test(shown) && played > 0.3,
+    `voice message on laptop A after ${onA.ms} ms (${row?.mime}, ${row?.size} bytes, ${row?.duration} s, shown "${shown}"); played on A: ${played.toFixed(2)} s in 1.3 s`);
+});
+
+await step('phase7: owners calling the clinic', async () => {
+  // Opening hours: the same as online booking (Sat–Wed 5–10 PM, Cairo time).
+  const { clinicOpenNow } = await import(path.resolve('server/booking.mjs'));
+  const hours = [['2026-11-28T16:00:00Z', true], ['2026-11-28T14:59:00Z', false], ['2026-11-28T20:00:00Z', false], ['2026-11-26T16:00:00Z', false]]
+    .every(([iso, want]) => clinicOpenNow(Date.parse(iso)) === want);
+  // The Admin ticks "Answers customer calls" for themself (Settings → Users).
+  await go(A, '#/settings?tab=users');
+  await A.win.locator('tr.link', { hasText: ADMIN.email }).click();
+  await A.win.locator('.dialog input[name=answers-calls]').check();
+  await A.win.locator('.dialog footer .btn.primary').click();
+  await until(async () => (await pool.query("SELECT 1 FROM rows WHERE tbl = 'users' AND data->>'email' = $1 AND (data->>'answers_calls')::int = 1", [ADMIN.email])).rowCount === 1, 10_000, 200);
+  // An owner with a page link.
+  const owner = (await pool.query("SELECT id, data FROM rows WHERE tbl = 'owners' AND NOT deleted AND data->>'status' = 'ACTIVE' AND EXISTS (SELECT 1 FROM rows p WHERE p.tbl = 'pets' AND p.data->>'owner_id' = rows.id) ORDER BY id LIMIT 1")).rows[0];
+  let token = owner.data.portal_token;
+  if (!token) {
+    token = crypto.randomBytes(24).toString('base64url');
+    await api('/api/sync/push', { changes: [{ tbl: 'owners', id: owner.id, op: 'upsert', at: nowIso(), cols: { portal_token: token, updated_at: nowIso() } }] }, tokens.admin);
+  }
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, locale: 'en-GB' });
+  await ctx.grantPermissions(['microphone'], { origin: SERVER });
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`${SERVER}/o/${token}`);
+    await page.waitForSelector('.call-online', { timeout: 15_000 });
+    await go(A, '#/');
+    const t0 = Date.now();
+    await page.locator('.call-online').click();
+    const ring = await until(async () => (await A.win.locator('.call-panel.phase-incoming').count()) === 1, 15_000, 50);
+    const panel = ring.v ? (await A.win.locator('.call-panel').innerText()).replace(/\s+/g, ' ') : '';
+    await A.win.screenshot({ path: path.join(out, 'A-customer-call.png') });
+    await A.win.locator('.call-panel .call-btn.ok').click();
+    const live = await until(async () => (await A.win.locator('.call-panel.phase-active').count()) === 1 && /Connected|متصل/.test(await page.locator('.call-sheet').innerText()), 15_000, 100);
+    await sleep(2500);
+    const aBytes = await A.win.evaluate(async () => {
+      const pc = window.__pcs[window.__pcs.length - 1];
+      let b = 0;
+      (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'audio') b += r.bytesReceived ?? 0; });
+      return b;
+    });
+    await page.screenshot({ path: path.join(out, 'owner-page-call.png') });
+    await page.locator('.call-sheet .hangup').click();
+    const ended = await until(async () => (await A.win.locator('.call-panel.phase-active').count()) === 0, 5000, 100);
+    check('owner-call', 'Owners can call the clinic from their page in opening hours: it rings the staff chosen to answer, shows who is calling, and audio flows',
+      hours && !!ring.v && panel.includes(owner.data.full_name) && /Customer call|مكالمة عميل/.test(panel) && !!live.v && aBytes > 1000 && !!ended.v,
+      `opening hours checked (Sat 6 PM open; 4:59 PM, 10 PM and Thursday closed): ${hours}; Admin's laptop rang ${ring.ms} ms after the owner pressed Call (${Date.now() - t0} ms in all): "${panel.slice(0, 80)}"; connected: ${!!live.v}; audio from the owner: ${aBytes} bytes in 2.5 s; ended when the owner hung up: ${!!ended.v}`);
+
+    // Nobody can take it (the only answerer declines): the owner is told, and the answerers get a missed-call notice.
+    await sleep(3500);
+    const notesBefore = Number((await pool.query("SELECT COUNT(*) n FROM notifications WHERE kind = 'ownercall'")).rows[0].n);
+    await page.locator('.call-sheet .btn').last().click().catch(() => {}); // close the "Call ended" card if still there
+    await page.locator('.call-online').click();
+    await until(async () => (await A.win.locator('.call-panel.phase-incoming').count()) === 1, 15_000, 50);
+    await A.win.locator('.call-panel .call-btn.bad').click(); // decline
+    const told = await until(async () => /No one could answer|لا يوجد من يرد/.test(await page.locator('.call-sheet').innerText()), 10_000, 100);
+    const note = await until(async () => (await pool.query("SELECT data FROM notifications WHERE kind = 'ownercall' ORDER BY created_at DESC LIMIT 1")).rows[0], 5000, 100);
+    const bellUp = await until(async () => (await bell(A)) > 0, 10_000, 200);
+    check('owner-call-missed', 'A customer call nobody takes: the owner is told (with WhatsApp to the clinic), and the people who answer calls get a missed-call notice to call back',
+      !!told.v && !!note.v && note.v.data?.owner === owner.data.full_name && Number((await pool.query("SELECT COUNT(*) n FROM notifications WHERE kind = 'ownercall'")).rows[0].n) === notesBefore + 1 && !!bellUp.v,
+      `owner's page said "${told.v ? (await page.locator('.call-sheet .call-state').innerText()).trim() : '-'}"; notice: ${JSON.stringify(note.v?.data ?? null)}; on the Admin's bell: ${!!bellUp.v}`);
+  } finally {
+    await browser.close();
+  }
   chatMessagesBeforeBackup = await chatCount();
 });
 

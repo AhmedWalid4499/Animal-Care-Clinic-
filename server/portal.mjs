@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { pageHtml } from './portal-page.mjs';
 import { fileBytes, saveFile } from './files.mjs';
 import { clinicAddress, siteFor } from './clinic.mjs';
-import { slotsFor, bookSlot } from './booking.mjs';
+import { HOURS, slotsFor, bookSlot, clinicOpenNow } from './booking.mjs';
 import { consentSheet, docPageHtml, prescriptionSheet, requestSheet } from './doc-page.mjs';
 import { createConsentNotifications } from './notify.mjs';
 
@@ -41,12 +41,21 @@ function loadText() {
 const TEXT = loadText();
 
 // ---------------------------------------------------------------- data
-async function findOwner(pool, token) {
+/** The owner whose page link this is (active owners only), or null. Also used by "Call the clinic" (server/index.mjs). */
+export async function findOwner(pool, token) {
   if (!TOKEN.test(token)) return null;
   const r = (await pool.query("SELECT clinic_id, id, data FROM rows WHERE tbl = 'owners' AND data->>'portal_token' = $1 AND NOT deleted LIMIT 1", [token])).rows[0];
   // An archived owner's page is off until they are active again.
   if (!r || r.data.portal_token !== token || (r.data.status ?? 'ACTIVE') !== 'ACTIVE') return null;
   return r;
+}
+
+/** Is anyone set to answer customer calls (Settings → Users → "Answers customer calls")? */
+async function hasAnswerers(pool, clinicId) {
+  return (await pool.query(
+    "SELECT 1 FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND COALESCE((data->>'is_active')::int, 0) = 1 AND COALESCE((data->>'answers_calls')::int, 0) = 1 AND COALESCE(data->>'role', '') <> 'LAB' LIMIT 1",
+    [clinicId],
+  )).rowCount > 0;
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -131,6 +140,8 @@ export async function ownerPageData(pool, owner) {
       name_ar: settings.name_ar ?? null, name_en: settings.name_en ?? null, phone: settings.phone ?? null, whatsapp: settings.whatsapp ?? null,
       address: clinicAddress(settings.address), logo: imageOnly(settings.logo_url), locale: settings.locale_default === 'en' ? 'en' : 'ar',
     },
+    // "Call the clinic" over the internet (28 Nov 2026): shown when the Admin chose who answers; open in opening hours only.
+    call: { enabled: await hasAnswerers(pool, cid), open: clinicOpenNow(), anyTime: process.env.OWNER_CALLS_ANY_TIME === '1', days: HOURS.days, from: HOURS.from, to: HOURS.to },
     owner: { code: typeof owner.data.code === 'string' && /^AC-\d+$/.test(owner.data.code) ? owner.data.code : null, full_name: owner.data.full_name, phone: owner.data.phone, whatsapp: owner.data.whatsapp ?? null, email: owner.data.email ?? null, address: owner.data.address ?? null },
     pets: [...pets].sort((a, b) => status(a) - status(b) || byText('name')(a, b)).map((p) => {
       const w = weightOf(String(p.id));

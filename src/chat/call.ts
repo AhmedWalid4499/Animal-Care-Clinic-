@@ -9,11 +9,15 @@ import { hangupSound, ringback, ringtone, stopTones } from './sounds';
 
 export type CallPhase = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'active' | 'ended';
 export type EndReason = 'ended' | 'declined' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'missed' | 'failed' | 'nomic' | 'offline';
+/** An owner calling the clinic from their page (28 Nov 2026): who it is, so staff see the name, pets and record. */
+export interface OwnerCaller { kind: 'owner'; owner_id: string; name: string; phone: string | null; pets: string[] }
 export interface CallState {
   phase: CallPhase; callId: string | null; peerId: string | null; direction: 'out' | 'in' | null;
   ringing: boolean; connectedAt: number | null; muted: boolean; reason: EndReason | null;
+  /** Set when the caller is a pet owner, not a colleague. */
+  caller: OwnerCaller | null;
 }
-const IDLE: CallState = { phase: 'idle', callId: null, peerId: null, direction: null, ringing: false, connectedAt: null, muted: false, reason: null };
+const IDLE: CallState = { phase: 'idle', callId: null, peerId: null, direction: null, ringing: false, connectedAt: null, muted: false, reason: null, caller: null };
 
 let st: CallState = IDLE;
 const listeners = new Set<() => void>();
@@ -224,7 +228,8 @@ onLive((m) => {
     if (endTimer) clearTimeout(endTimer);
     cleanup();
     offerSdp = String(m.sdp ?? '');
-    set({ ...IDLE, phase: 'incoming', callId, peerId: String(m.from ?? ''), direction: 'in', ringing: true });
+    const caller = (m.caller as OwnerCaller | undefined)?.kind === 'owner' ? (m.caller as OwnerCaller) : null;
+    set({ ...IDLE, phase: 'incoming', callId, peerId: String(m.from ?? ''), direction: 'in', ringing: true, caller });
     if (getUser(currentUserId() ?? '')?.availability !== 'DND') ringtone(); // Do not disturb: the call shows, quietly
     platform.attention('call');
     incomingHandlers.forEach((h) => h(st));

@@ -1,7 +1,7 @@
 // Chat (Phase 7, Teams style): the list of chats on one side, the open chat on the other (one at a time on a phone).
 // 1:1 chats, group chats and the whole-clinic channel; photos and files; "Sent" / "Seen" on your messages; typing;
 // edits, deletes and reactions; a voice call from any 1:1 chat. The chat lives on the clinic server (src/chat/store.ts).
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useQuery, type Formatters, type T } from '../lib/app';
 import { listPeople, listUsers } from '../db/repo';
@@ -10,12 +10,13 @@ import { platform } from '../lib/platform';
 import { useSyncStatus } from '../sync/engine';
 import {
   MAX_CHAT_FILE, REACTIONS, cachedFileUrl, changeGroup, createGroup, deleteMessage, editMessage, fileBytes, fileUrl, loadChat, loadOlder,
-  loadThread, openDirect, otherMember, react, retry, seenBy, sendFile, sendText, setViewing, threadOf, typing, useChat,
+  loadThread, mentionsMe, openDirect, otherMember, react, retry, seenBy, sendFile, sendText, setViewing, threadOf, typing, useChat,
   type ChatFile, type ChatMessage, type Conversation,
 } from '../chat/store';
 import { startCall, useCall } from '../chat/call';
 import { Confirm, Dialog, Field, Icon } from '../components/ui';
 import { PersonAvatar, ProfileCard, firstName, lastSeen, shownStatus, useLinked, type Shown } from '../components/Person';
+import { MentionPicker, MentionText, RecordingBar, VoicePlayer, mentionOptions, mentionsIn, useVoiceRecorder, voiceClock, type MentionOption } from './ChatExtras';
 
 // ---------------------------------------------------------------- shared text helpers
 type Users = Map<string, User>;
@@ -30,6 +31,7 @@ export function conversationTitle(c: Conversation, users: Users, me: string | un
   return c.members.filter((m) => m.user_id !== me).map((m) => firstName(users.get(m.user_id)?.name)).join('، ') || t('chat.group');
 }
 const isImage = (f: ChatFile | null | undefined) => !!f && /^image\/(png|jpe?g|gif|webp|bmp|avif)$/i.test(f.mime ?? '');
+const isAudio = (f: ChatFile | null | undefined) => !!f && /^audio\//i.test(f.mime ?? '');
 export function duration(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);
@@ -69,7 +71,7 @@ export function messagePreview(m: ChatMessage | null, c: Conversation, users: Us
   if (m.kind === 'call') return `📞 ${callLine(m, me, t)}`;
   if (m.kind === 'system') return systemLine(m, users, me, t);
   const who = m.sender_id === me ? t('chat.youPrefix') : c.kind !== 'direct' ? `${firstName(users.get(m.sender_id)?.name)}: ` : '';
-  const text = m.body ?? (m.file ? (isImage(m.file) ? `📷 ${t('chat.photo')}` : `📎 ${m.file.name}`) : '');
+  const text = m.body ?? (m.file ? (isImage(m.file) ? `📷 ${t('chat.photo')}` : isAudio(m.file) ? `🎤 ${t('chat.voice')}${m.file.duration ? ` (${voiceClock(m.file.duration)})` : ''}` : `📎 ${m.file.name}`) : '');
   return who + text.replace(/\s+/g, ' ');
 }
 function listTime(iso: string, t: T, fmt: Formatters) {
@@ -103,18 +105,6 @@ const MIME: Record<string, string> = {
   mp4: 'video/mp4', mov: 'video/quicktime', zip: 'application/zip', dcm: 'application/dicom',
 };
 const mimeOf = (name: string) => MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
-/** Text with web links made clickable (they open in the browser). */
-function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s<>()]+[^\s<>().,!?;:'"])/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 ? <a key={i} href={p} onClick={(e) => { e.preventDefault(); platform.openExternal(p); }} className="ltr">{p}</a> : <Fragment key={i}>{p}</Fragment>,
-      )}
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- page
 export function ChatPage() {
   const { id } = useParams();
@@ -190,6 +180,7 @@ function ChatList({ activeId }: { activeId?: string }) {
                     <span className={`ci-preview ${typingNow.length ? 'typing' : ''}`}>
                       {typingNow.length ? t('chat.typing1', { name: firstName(users.get(typingNow[0])?.name) }) : c.last_message ? messagePreview(c.last_message, c, users, user?.id, t) : c.kind === 'clinic' ? t('chat.clinicChannelSub') : ''}
                     </span>
+                    {(c.mention_unread ?? 0) > 0 && <span className="ci-at" title={t('chat.mentionedYouShort')} aria-label={t('chat.mentionedYouShort')}>@</span>}
                     {c.unread > 0 && <span className="ci-count">{c.unread > 99 ? '99+' : c.unread}</span>}
                   </span>
                 </span>
@@ -270,7 +261,7 @@ function ConversationView({ conv }: { conv: Conversation }) {
       </header>
       <MessageList conv={conv} users={users} onPerson={setCard} />
       <div className="typing-line" aria-live="polite">{typingText}</div>
-      <Composer conv={conv} onFiles={dropFiles} />
+      <Composer conv={conv} users={users} onFiles={dropFiles} />
       {dragging && <div className="drop-hint"><Icon name="paperclip" /> {t('chat.dropHere')}</div>}
       {card && <ProfileCard userId={card} onClose={() => setCard(null)} />}
       {details && <GroupDetails conv={conv} users={users} onClose={() => setDetails(false)} onPerson={(id) => { setDetails(false); setCard(id); }} />}
@@ -392,7 +383,7 @@ function MessageItem({ m, conv, users, mine, grouped, onPerson, onMedia, seen, s
     : mine && !gone ? <span className={`rcpt ${seen ? 'seen' : ''}`} title={seen ? (conv.kind === 'direct' ? t('chat.seen') : t('chat.seenBy', { n: seenCount })) : t('chat.sent')}><Icon name={seen ? 'eye' : 'check'} /></span> : null;
 
   return (
-    <div className={`msg ${mine ? 'mine' : 'theirs'} ${grouped ? 'grouped' : ''} ${tools ? 'tools-open' : ''}`} data-id={m.id}>
+    <div className={`msg ${mine ? 'mine' : 'theirs'} ${grouped ? 'grouped' : ''} ${tools ? 'tools-open' : ''} ${mentionsMe(m, user?.id) ? 'mentions-me' : ''}`} data-id={m.id}>
       {!mine && (grouped ? <span className="msg-gutter" /> : (
         <button type="button" className="msg-gutter" onClick={() => onPerson(m.sender_id)} aria-label={sender?.name}>
           <PersonAvatar user={sender} size="sm" status={null} />
@@ -408,20 +399,20 @@ function MessageItem({ m, conv, users, mine, grouped, onPerson, onMedia, seen, s
         )}
         <div className="bubble-row">
           <div
-            className={`bubble ${gone ? 'gone' : ''} ${m.file && isImage(m.file) && !m.body ? 'media' : ''}`}
+            className={`bubble ${gone ? 'gone' : ''} ${m.file && isImage(m.file) && !m.body ? 'media' : ''} ${isAudio(m.file) ? 'voice-bubble' : ''}`}
             title={grouped ? fullTime : undefined}
             onClick={() => setTools((x) => !x)}
           >
             {gone ? <i>{t('chat.deleted')}</i> : editing ? (
-              <form className="edit-box" onSubmit={(e) => { e.preventDefault(); void editMessage(m, text).then(() => setEditing(false)); }} onClick={(e) => e.stopPropagation()}>
+              <form className="edit-box" onSubmit={(e) => { e.preventDefault(); void editMessage(m, text, mentionsIn(text, m.mentions ?? [], users, t)).then(() => setEditing(false)); }} onClick={(e) => e.stopPropagation()}>
                 <textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus rows={Math.min(8, text.split('\n').length + 1)}
                   onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
                 <div className="row end"><button type="button" className="btn sm" onClick={() => setEditing(false)}>{t('common.cancel')}</button><button className="btn sm primary">{t('common.save')}</button></div>
               </form>
             ) : (
               <>
-                {m.file && (isImage(m.file) ? <ChatImage file={m.file} onLoad={onMedia} /> : <FileChip file={m.file} />)}
-                {m.body && <div className="msg-text"><Linkified text={m.body} /></div>}
+                {m.file && (isImage(m.file) ? <ChatImage file={m.file} onLoad={onMedia} /> : isAudio(m.file) ? <VoicePlayer file={m.file} /> : <FileChip file={m.file} />)}
+                {m.body && <div className="msg-text"><MentionText text={m.body} mentions={m.mentions} users={users} me={user?.id} /></div>}
                 {grouped && m.edited_at && <span className="faint small"> {t('chat.edited')}</span>}
               </>
             )}
@@ -538,11 +529,17 @@ function FileChip({ file }: { file: ChatFile }) {
   );
 }
 
-function Composer({ conv, onFiles }: { conv: Conversation; onFiles: (f: File[]) => Promise<void> }) {
-  const { t } = useApp();
+function Composer({ conv, users, onFiles }: { conv: Conversation; users: Users; onFiles: (f: File[]) => Promise<void> }) {
+  const { t, user, toast } = useApp();
   const [text, setText] = useState(() => drafts.get(conv.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  // @-mentions: who was picked in this draft, and the open picker ("@sa" typed before the caret).
+  const [picked, setPicked] = useState<string[]>([]);
+  const [query, setQuery] = useState<{ start: number; end: number; q: string } | null>(null);
+  const [active, setActive] = useState(0);
+  const options = query && conv.kind !== 'direct' ? mentionOptions(conv, users, user?.id, query.q, t) : [];
+  const recorder = useVoiceRecorder(() => void finishVoice(true));
   useEffect(() => {
     drafts.set(conv.id, text);
     const el = ref.current;
@@ -556,10 +553,27 @@ function Composer({ conv, onFiles }: { conv: Conversation; onFiles: (f: File[]) 
   useEffect(() => {
     if (!coarse) ref.current?.focus();
   }, [conv.id, coarse]);
+  const findQuery = (value: string, caret: number) => {
+    const m = /(?:^|\s)@([^\s@]{0,24})$/.exec(value.slice(0, caret));
+    setQuery(m ? { start: caret - m[1].length - 1, end: caret, q: m[1] } : null);
+    setActive(0);
+  };
+  const pick = (o: MentionOption) => {
+    if (!query) return;
+    const insert = `@${o.name} `;
+    const next = text.slice(0, query.start) + insert + text.slice(query.end);
+    setText(next);
+    setPicked((p) => [...new Set([...p, o.id])]);
+    setQuery(null);
+    const caret = query.start + insert.length;
+    requestAnimationFrame(() => ref.current?.setSelectionRange(caret, caret));
+  };
   const send = () => {
     if (!text.trim()) return;
-    sendText(conv.id, text);
+    sendText(conv.id, text, mentionsIn(text, picked, users, t));
     setText('');
+    setPicked([]);
+    setQuery(null);
     drafts.delete(conv.id);
     ref.current?.focus();
   };
@@ -569,25 +583,59 @@ function Composer({ conv, onFiles }: { conv: Conversation; onFiles: (f: File[]) 
     if (f.bytes.length > MAX_CHAT_FILE) return alertTooBig(t);
     await sendFile(conv.id, { name: f.name, bytes: f.bytes, mime: mimeOf(f.name) });
   };
+  async function startVoice() {
+    if (!(await recorder.start())) toast(t('call.end.nomic'));
+  }
+  async function finishVoice(keep: boolean) {
+    const r = await recorder.stop(keep);
+    if (r) await sendFile(conv.id, r);
+  }
+  if (recorder.recording) {
+    return (
+      <div className="composer">
+        <RecordingBar startedAt={recorder.recording.startedAt} onCancel={() => void finishVoice(false)} onSend={() => void finishVoice(true)} />
+      </div>
+    );
+  }
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      {options.length > 0 && <MentionPicker options={options} active={Math.min(active, options.length - 1)} onPick={pick} />}
       <button type="button" className="btn ghost attach" onClick={() => void attach()} title={t('chat.attach')} aria-label={t('chat.attach')}><Icon name="paperclip" /></button>
       <textarea
         ref={ref}
         rows={1}
         value={text}
-        placeholder={t('chat.typeMessage')}
+        placeholder={conv.kind === 'direct' ? t('chat.typeMessage') : t('chat.typeMessageAt')}
         aria-label={t('chat.typeMessage')}
         onChange={(e) => {
           setText(e.target.value);
+          findQuery(e.target.value, e.target.selectionStart ?? e.target.value.length);
           if (e.target.value.trim()) typing(conv.id);
         }}
         onKeyDown={(e) => {
+          if (options.length) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+              return;
+            }
+            if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              pick(options[Math.min(active, options.length - 1)]);
+              return;
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setQuery(null);
+              return;
+            }
+          }
           if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
             e.preventDefault();
             send();
           }
         }}
+        onBlur={() => setQuery(null)}
         onPaste={(e) => {
           const files = Array.from(e.clipboardData.files);
           if (files.length) {
@@ -596,7 +644,9 @@ function Composer({ conv, onFiles }: { conv: Conversation; onFiles: (f: File[]) 
           }
         }}
       />
-      <button className="btn primary send" disabled={!text.trim()} title={t('chat.send')} aria-label={t('chat.send')}><Icon name="send" /></button>
+      {text.trim()
+        ? <button className="btn primary send" title={t('chat.send')} aria-label={t('chat.send')}><Icon name="send" /></button>
+        : <button type="button" className="btn primary send mic" onClick={() => void startVoice()} title={t('chat.record')} aria-label={t('chat.record')}><Icon name="mic" /></button>}
     </form>
   );
 }

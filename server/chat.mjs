@@ -27,7 +27,7 @@ export function messageOut(r) {
   const gone = !!r.deleted_at;
   return {
     id: r.id, conversation_id: r.conversation_id, seq: Number(r.seq), sender_id: r.sender_id, kind: r.kind,
-    body: gone ? null : r.body, file: gone ? null : r.file, reactions: gone ? {} : r.reactions ?? {},
+    body: gone ? null : r.body, file: gone ? null : r.file, reactions: gone ? {} : r.reactions ?? {}, mentions: gone ? [] : r.mentions ?? [],
     created_at: r.created_at, edited_at: r.edited_at, deleted_at: r.deleted_at,
   };
 }
@@ -37,12 +37,18 @@ async function conversationOut(q, conv, userId) {
   const members = (await q.query('SELECT * FROM chat_members WHERE conversation_id = $1 AND left_at IS NULL ORDER BY joined_at', [conv.id])).rows;
   const last = (await q.query('SELECT * FROM chat_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 1', [conv.id])).rows[0];
   const me = members.find((m) => m.user_id === userId);
-  const unread = me
-    ? Number((await q.query('SELECT COUNT(*) n FROM chat_messages WHERE conversation_id = $1 AND seq > $2 AND sender_id <> $3 AND deleted_at IS NULL', [conv.id, me.last_read_seq, userId])).rows[0].n)
-    : 0;
+  const counts = me
+    ? (await q.query(
+      `SELECT COUNT(*) n, COUNT(*) FILTER (WHERE mentions ? $3 OR mentions ? '*') at FROM chat_messages
+        WHERE conversation_id = $1 AND seq > $2 AND sender_id <> $3 AND deleted_at IS NULL`,
+      [conv.id, me.last_read_seq, userId],
+    )).rows[0]
+    : { n: 0, at: 0 };
+  const unread = Number(counts.n);
+  const mentionUnread = Number(counts.at);
   return {
     id: conv.id, kind: conv.kind, title: conv.title, created_by: conv.created_by, created_at: conv.created_at, last_seq: Number(conv.last_seq),
-    members: members.map(memberOut), last_message: last ? messageOut(last) : null, unread,
+    members: members.map(memberOut), last_message: last ? messageOut(last) : null, unread, mention_unread: mentionUnread,
   };
 }
 
@@ -118,11 +124,11 @@ export async function ensureDirect(q, clinicId, userId, otherId) {
   return { conv, created: ins.rowCount > 0 };
 }
 
-async function insertMessage(c, { clinicId, conversationId, id = crypto.randomUUID(), senderId, kind, body = null, file = null }) {
+async function insertMessage(c, { clinicId, conversationId, id = crypto.randomUUID(), senderId, kind, body = null, file = null, mentions = [] }) {
   const r = await c.query(
-    `INSERT INTO chat_messages (id, clinic_id, conversation_id, sender_id, kind, body, file) VALUES ($1,$2,$3,$4,$5,$6,$7)
+    `INSERT INTO chat_messages (id, clinic_id, conversation_id, sender_id, kind, body, file, mentions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
      ON CONFLICT (id) DO NOTHING RETURNING *`,
-    [id, clinicId, conversationId, senderId, kind, body, file],
+    [id, clinicId, conversationId, senderId, kind, body, file, JSON.stringify(mentions)],
   );
   if (!r.rowCount) return null;
   const m = r.rows[0];
@@ -204,7 +210,19 @@ export async function listMessages(pool, clinicId, userId, conversationId, { bef
  * Send a message. The id comes from the sending device, so sending again after a lost reply never makes a
  * second copy. A file must have been uploaded to this conversation first (PUT /api/chat/files/:id).
  */
-export async function postMessage(pool, clinicId, user, conversationId, { id, body, file }) {
+/** @-mentions: only people in the chat (never yourself); '*' = everyone, in groups and the clinic channel. */
+async function cleanMentions(c, conv, senderId, mentions) {
+  if (!Array.isArray(mentions) || !mentions.length) return [];
+  const members = new Set(await memberIds(c, conv.id));
+  const out = new Set();
+  for (const m of mentions.slice(0, 50)) {
+    if (m === '*' && conv.kind !== 'direct') out.add('*');
+    else if (typeof m === 'string' && m !== senderId && members.has(m)) out.add(m);
+  }
+  return [...out];
+}
+
+export async function postMessage(pool, clinicId, user, conversationId, { id, body, file, mentions }) {
   if (!isUuid(id)) throw fail(400, 'message id must be a uuid');
   const text = typeof body === 'string' ? body.replace(/\s+$/, '').slice(0, MAX_TEXT) : '';
   return inTx(pool, async (c) => {
@@ -215,10 +233,14 @@ export async function postMessage(pool, clinicId, user, conversationId, { id, bo
       const f = (await c.query('SELECT * FROM chat_files WHERE id = $1 AND conversation_id = $2 AND uploaded_by = $3', [file.id, conv.id, user.id])).rows[0];
       if (!f) throw fail(409, 'upload the file first');
       const dim = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.min(100_000, Math.round(Number(v))) : undefined);
-      meta = { id: f.id, name: f.name, mime: f.mime, size: f.size, width: dim(file.width), height: dim(file.height) };
+      // A voice message (28 Nov 2026) carries its length: recorded audio often has no readable duration of its own.
+      const secs = Number(file.duration);
+      const duration = /^audio\//.test(f.mime ?? '') && Number.isFinite(secs) && secs > 0 ? Math.min(3600, Math.round(secs * 10) / 10) : undefined;
+      meta = { id: f.id, name: f.name, mime: f.mime, size: f.size, width: dim(file.width), height: dim(file.height), duration };
     }
     if (!text.trim() && !meta) throw fail(400, 'empty message');
-    const m = await insertMessage(c, { clinicId, conversationId: conv.id, id, senderId: user.id, kind: meta ? 'file' : 'text', body: text.trim() ? text : null, file: meta });
+    const tagged = text.trim() ? await cleanMentions(c, conv, user.id, mentions) : [];
+    const m = await insertMessage(c, { clinicId, conversationId: conv.id, id, senderId: user.id, kind: meta ? 'file' : 'text', body: text.trim() ? text : null, file: meta, mentions: tagged });
     if (!m) {
       // Sent before (the reply was lost): hand back the stored copy.
       const old = (await c.query('SELECT * FROM chat_messages WHERE id = $1', [id])).rows[0];
@@ -230,7 +252,7 @@ export async function postMessage(pool, clinicId, user, conversationId, { id, bo
 }
 
 /** Edit or delete your own message, or toggle a reaction on anyone's. */
-export async function changeMessage(pool, clinicId, user, messageId, { body, remove, react }) {
+export async function changeMessage(pool, clinicId, user, messageId, { body, remove, react, mentions }) {
   if (!isUuid(messageId)) throw fail(404, 'no such message');
   return inTx(pool, async (c) => {
     const m = (await c.query('SELECT * FROM chat_messages WHERE id = $1 AND clinic_id = $2 FOR UPDATE', [messageId, clinicId])).rows[0];
@@ -250,12 +272,14 @@ export async function changeMessage(pool, clinicId, user, messageId, { body, rem
     } else {
       if (m.sender_id !== user.id || (m.kind !== 'text' && m.kind !== 'file')) throw fail(403, 'only your own messages');
       if (remove) {
-        r = (await c.query('UPDATE chat_messages SET deleted_at = now(), body = NULL, file = NULL, reactions = \'{}\' WHERE id = $1 RETURNING *', [m.id])).rows[0];
+        r = (await c.query('UPDATE chat_messages SET deleted_at = now(), body = NULL, file = NULL, reactions = \'{}\', mentions = \'[]\' WHERE id = $1 RETURNING *', [m.id])).rows[0];
       } else {
         const text = typeof body === 'string' ? body.replace(/\s+$/, '').slice(0, MAX_TEXT) : '';
         if (!text.trim() && !m.file) throw fail(400, 'empty message');
         if ((text.trim() ? text : null) === m.body) return { message: messageOut(m), members: await memberIds(c, m.conversation_id), unchanged: true };
-        r = (await c.query('UPDATE chat_messages SET body = $2, edited_at = now() WHERE id = $1 RETURNING *', [m.id, text.trim() ? text : null])).rows[0];
+        const conv = (await c.query('SELECT * FROM chat_conversations WHERE id = $1', [m.conversation_id])).rows[0];
+        const tagged = text.trim() ? await cleanMentions(c, conv, user.id, mentions) : [];
+        r = (await c.query('UPDATE chat_messages SET body = $2, edited_at = now(), mentions = $3 WHERE id = $1 RETURNING *', [m.id, text.trim() ? text : null, JSON.stringify(tagged)])).rows[0];
       }
     }
     return { message: messageOut(r), members: await memberIds(c, m.conversation_id) };
