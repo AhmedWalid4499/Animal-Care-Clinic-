@@ -104,7 +104,8 @@ export function Layout() {
               <PersonAvatar user={me ?? user} size="sm" status={myStatus} />
               <span>
                 <b>{user?.name}</b>
-                <span className="muted">{myStatus ? t(`status.${myStatus}`) : me?.job_title || userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
+                <span className="muted">{userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
+                {myStatus && <span className={`who-status st-${myStatus}`}>{t(`status.${myStatus}`)}</span>}
               </span>
             </button>
             <button className="linkbtn" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}>{t('app.language')}</button>

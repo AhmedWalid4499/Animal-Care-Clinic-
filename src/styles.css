@@ -996,6 +996,10 @@ ul.plain li { padding: 2px 0; }
 .side-foot .who:hover b { color: var(--accent); }
 .side-foot .who > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .side-foot .who b, .side-foot .who .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-foot .who-status { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.side-foot .who-status.st-available { color: var(--ok); }
+.side-foot .who-status.st-busy, .side-foot .who-status.st-dnd, .side-foot .who-status.st-call, .side-foot .who-status.st-surgery { color: var(--bad); }
+.side-foot .who-status.st-away, .side-foot .who-status.st-brb { color: var(--warn); }
 
 /* people: round avatars (pets keep square ones) with a presence dot */
 .pavatar { position: relative; flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; }
