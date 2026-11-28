@@ -99,15 +99,12 @@ export function Layout() {
               <NotificationBell />
             </div>
             <SideUpdateStatus />
-            <div className="who">
-              <b>{user?.name}</b>
-              <span className="muted">{userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
-            </div>
+            {/* Your name opens your profile card (status, photo, job title). */}
             <button type="button" className="who" onClick={() => setMyCard(true)} title={t('people.myCard')}>
               <PersonAvatar user={me ?? user} size="sm" status={myStatus} />
               <span>
                 <b>{user?.name}</b>
-                <span className="muted">{myStatus ? t(`status.${myStatus}`) : me?.job_title || t(`roles.${user?.role}`)}</span>
+                <span className="muted">{myStatus ? t(`status.${myStatus}`) : me?.job_title || userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
               </span>
             </button>
             <button className="linkbtn" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}>{t('app.language')}</button>
