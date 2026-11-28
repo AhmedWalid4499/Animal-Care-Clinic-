@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp, useQuery, type Theme } from '../lib/app';
-import { getSettings } from '../db/repo';
+import { getSettings, getUser } from '../db/repo';
 import { Icon } from './ui';
 import { UpdateBanner } from './Updates';
 import { SyncBadge } from './SyncBadge';
@@ -10,6 +10,9 @@ import { dropPushSubscription } from '../sync/notify';
 import { NotificationAnnouncer, NotificationBell } from './Notifications';
 import { ChangePasswordDialog } from './Account';
 import { InstallPrompt } from './InstallPrompt';
+import { useChat } from '../chat/store';
+import { CallPanel, ChatAnnouncer } from './ChatAlerts';
+import { PersonAvatar, ProfileCard, useStatus } from './Person';
 
 export function Layout() {
   const { t, user, setUser, isAdmin, canVisit, locale, setLocale, theme, setTheme } = useApp();
@@ -17,17 +20,25 @@ export function Layout() {
   const nav = useNavigate();
   const { pathname } = useLocation();
   const [pwDialog, setPwDialog] = useState(false);
+  const [myCard, setMyCard] = useState(false);
+  const chat = useChat();
+  const me = useQuery(() => (user ? getUser(user.id) : undefined), [user?.id]);
+  const myStatus = useStatus(me);
   // Each screen starts at the top and slides in (see .route-enter in styles.css).
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [pathname]);
-  const items = [
+  // Chat: in the bottom bar on phones too, with its unread count. People: from the sidebar, or the chat's header.
+  const items: { to: string; icon: string; label: string; end?: boolean; count?: number; desktopOnly?: boolean }[] = [
     { to: '/', icon: 'home', label: t('nav.dashboard'), end: true },
+    { to: '/chat', icon: 'chat', label: t('nav.chat'), count: chat.unread },
     { to: '/owners', icon: 'users', label: t('nav.owners') },
     { to: '/appointments', icon: 'calendar', label: t('nav.appointments') },
     { to: '/invoices', icon: 'receipt', label: t('nav.invoices') },
+    { to: '/people', icon: 'idcard', label: t('nav.people'), desktopOnly: true },
     ...(isAdmin ? [{ to: '/settings', icon: 'settings', label: t('nav.settings') }] : []),
   ];
+  const count = (n?: number) => (n ? <span className="nav-count" aria-label={`(${n})`}>{n > 99 ? '99+' : n}</span> : null);
   const clinicName = locale === 'ar' ? settings.name_ar : settings.name_en;
   const nextTheme: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' };
   return (
@@ -54,6 +65,7 @@ export function Layout() {
             {items.map((i) => (
               <NavLink key={i.to} to={i.to} end={i.end}>
                 <Icon name={i.icon} /> {i.label}
+                {count(i.count)}
               </NavLink>
             ))}
           </nav>
@@ -67,10 +79,13 @@ export function Layout() {
               <SyncBadge />
               <NotificationBell />
             </div>
-            <div className="who">
-              <b>{user?.name}</b>
-              <span className="muted">{t(`roles.${user?.role}`)}</span>
-            </div>
+            <button type="button" className="who" onClick={() => setMyCard(true)} title={t('people.myCard')}>
+              <PersonAvatar user={me ?? user} size="sm" status={myStatus} />
+              <span>
+                <b>{user?.name}</b>
+                <span className="muted">{myStatus ? t(`status.${myStatus}`) : me?.job_title || t(`roles.${user?.role}`)}</span>
+              </span>
+            </button>
             <button className="linkbtn" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}>{t('app.language')}</button>
             <button className="linkbtn" onClick={() => setTheme(nextTheme[theme])}>
               {t('app.theme')}: {t(`app.theme${theme[0].toUpperCase()}${theme.slice(1)}`)}
@@ -80,7 +95,10 @@ export function Layout() {
           </div>
         </aside>
         <NotificationAnnouncer />
+        <ChatAnnouncer />
+        <CallPanel />
         {pwDialog && <ChangePasswordDialog onClose={() => setPwDialog(false)} />}
+        {myCard && user && <ProfileCard userId={user.id} onClose={() => setMyCard(false)} />}
         <div className="mobile-bell"><NotificationBell floating /></div>
         <main className="main">
           <InstallPrompt />
@@ -90,10 +108,11 @@ export function Layout() {
         </main>
       </div>
       <nav className="bottom-nav no-print">
-        {items.map((i) => (
+        {items.filter((i) => !i.desktopOnly).map((i) => (
           <NavLink key={i.to} to={i.to} end={i.end}>
             <Icon name={i.icon} />
             {i.label}
+            {count(i.count)}
           </NavLink>
         ))}
       </nav>

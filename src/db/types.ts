@@ -24,8 +24,11 @@ export type VisitStage = 'WAITING' | 'WITH_VET' | 'DONE';
 export const ROLES: Role[] = ['ADMIN', 'DOCTOR', 'ASSISTANT'];
 export type Locale = 'ar' | 'en';
 
+export const AVAILABILITY = ['BUSY', 'DND', 'BRB', 'AWAY', 'SURGERY'] as const;
+export type Availability = (typeof AVAILABILITY)[number];
 export interface User {
   id: string; name: string; email: string; password_hash: string; role: Role; locale: Locale; is_active: number; notify_off?: string | null; must_change_password?: number;
+  job_title?: string | null; phone?: string | null; photo_url?: string | null; availability?: Availability | null; status_note?: string | null;
 }
 export interface Owner {
   id: string; full_name: string; phone: string; whatsapp: string | null; email: string | null; address: string | null;

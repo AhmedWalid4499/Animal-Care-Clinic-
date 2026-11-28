@@ -48,6 +48,14 @@ export async function dump(pool) {
     sessions: await q('SELECT token_hash, clinic_id, user_id, device_id, device_name, created_at, last_seen FROM sessions'),
     server_meta: await q("SELECT key, value FROM server_meta WHERE key LIKE 'vapid_%' OR key = 'admin_reset_used'"),
     seq: Number((await q('SELECT last_value FROM change_seq'))[0].last_value),
+    // Chat (Phase 6). Its photos and files are in `files` above, so they go off-site like X-rays.
+    chat: {
+      conversations: await q('SELECT * FROM chat_conversations ORDER BY created_at'),
+      members: await q('SELECT * FROM chat_members'),
+      messages: await q('SELECT * FROM chat_messages ORDER BY seq'),
+      files: await q('SELECT * FROM chat_files ORDER BY created_at'),
+      seq: Number((await q('SELECT last_value FROM chat_seq'))[0].last_value),
+    },
   };
   return zlib.gzipSync(Buffer.from(JSON.stringify(data)));
 }
@@ -166,6 +174,7 @@ export async function restore(pool, from) {
     for (const f of data.files) await c.query('INSERT INTO files (clinic_id, id, size, sha256, created_at, backed_up_at) VALUES ($1,$2,$3,$4,$5, now())', [f.clinic_id, f.id, f.size, f.sha256, f.created_at]);
     for (const x of data.sessions ?? []) await c.query('INSERT INTO sessions (token_hash, clinic_id, user_id, device_id, device_name, created_at, last_seen) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING', [x.token_hash, x.clinic_id, x.user_id, x.device_id, x.device_name, x.created_at, x.last_seen]);
     for (const m of data.server_meta) await c.query('INSERT INTO server_meta (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [m.key, m.value]);
+    if (data.chat) await restoreChat(c, data.chat); // backups made before Phase 6 have no chat
     // A new "epoch": devices notice the restore, send back what they have that is newer than the backup, then
     // download everything again (src/sync/engine.ts recoverAfterRestore).
     await c.query("INSERT INTO server_meta (key, value) VALUES ('epoch', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [crypto.randomUUID()]);
@@ -181,6 +190,30 @@ export async function restore(pool, from) {
   void fetchFiles(data.files);
   console.log(`restored ${data.rows.length} rows of ${data.clinics.length} clinic(s) from the backup of ${data.created_at}`);
   return { rows: data.rows.length, files: data.files.length, created_at: data.created_at };
+}
+
+async function restoreChat(c, chat) {
+  await c.query('DELETE FROM chat_files');
+  await c.query('DELETE FROM chat_messages');
+  await c.query('DELETE FROM chat_members');
+  await c.query('DELETE FROM chat_conversations');
+  for (const x of chat.conversations) {
+    await c.query('INSERT INTO chat_conversations (id, clinic_id, kind, title, direct_key, created_by, created_at, last_seq) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [x.id, x.clinic_id, x.kind, x.title, x.direct_key, x.created_by, x.created_at, x.last_seq]);
+  }
+  for (const x of chat.members) {
+    await c.query('INSERT INTO chat_members (conversation_id, user_id, joined_at, left_at, last_read_seq, last_read_at) VALUES ($1,$2,$3,$4,$5,$6)',
+      [x.conversation_id, x.user_id, x.joined_at, x.left_at, x.last_read_seq, x.last_read_at]);
+  }
+  for (const x of chat.messages) {
+    await c.query('INSERT INTO chat_messages (id, clinic_id, conversation_id, seq, sender_id, kind, body, file, reactions, created_at, edited_at, deleted_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      [x.id, x.clinic_id, x.conversation_id, x.seq, x.sender_id, x.kind, x.body, x.file, x.reactions, x.created_at, x.edited_at, x.deleted_at]);
+  }
+  for (const x of chat.files) {
+    await c.query('INSERT INTO chat_files (id, clinic_id, conversation_id, uploaded_by, name, mime, size, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [x.id, x.clinic_id, x.conversation_id, x.uploaded_by, x.name, x.mime, x.size, x.created_at]);
+  }
+  await c.query("SELECT setval('chat_seq', GREATEST($1::bigint, 1))", [chat.seq]);
 }
 
 async function fetchFiles(files) {

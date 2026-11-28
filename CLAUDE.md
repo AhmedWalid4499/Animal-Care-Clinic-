@@ -8,6 +8,7 @@ The original plan (Next.js 15 + Prisma + Postgres on Railway + PWA) was replaced
 - Data: **SQLite via sql.js**, one file at `%APPDATA%\Animal Care Clinic\data\clinic.sqlite`, written atomically after every transaction; daily backup copy (keep 14). Schema in `src/db/schema.ts` mirrors `DATABASE.md` (money = integer piastres; attachments' bytes in `attachment_blobs`)
 - Auth: users with bcryptjs, roles `ADMIN` / `DOCTOR` / `ASSISTANT` (schema v2; old `VET` → `ADMIN`). Admin: everything; Doctor: visits but no Settings/users/archive/void; Assistant: front desk, read-only visits. Doctors also record the **pre-diagnosis** (Phase 5): the patient waits in the dashboard's vet queue and the Admin or another Doctor completes the same visit (`visits.stage`, schema v4). Passwords set by the Admin are temporary (`users.must_change_password`). The UI hides what a role can't do (`isAdmin`, `canVisit` in `src/lib/app.tsx`), and `server/rules.mjs` enforces it
 - **Cloud sync (Phase 1, 4 Nov 2026):** local-first, as in `docs/CLOUD-PLAN.md`. Each device keeps its SQLite and SQLite triggers feed `sync_outbox` (`src/sync/local.ts`); `src/sync/engine.ts` pushes and pulls against `server/` (Node + Postgres on Railway, `railway.json`). Any new table or column syncs automatically if it is in `SYNC_TABLES`, which must match `server/tables.mjs`. Invoice numbers come from the server while linked (`TMP-…` until synced)
+- **Chat, calls, people cards (Phase 6, 28 Nov 2026, change request):** Teams-style staff chat on the clinic server only (`server/chat.mjs`, Postgres `chat_*`; **not** in the device SQLite, so it isn't in `SYNC_TABLES` or the export), delivered over `/api/live`; device side `src/chat/store.ts`. 1:1 voice calls are WebRTC between the devices, the server relays set-up (`server/calls.mjs`, `src/chat/call.ts`); TURN optional via Railway vars. Profile cards are user columns (schema v6: job_title, phone, photo_url, availability, status_note); `server/rules.mjs` lets each person edit only their own. Details in `docs/CLOUD-PLAN.md` Phase 6
 - i18n: `src/i18n/ar.json` (default, RTL) + `en.json`; never hard-code UI text
 - Charts: `recharts` (weight chart) · receipt / pet summary: print CSS, A5 · export: SheetJS (xlsx/csv)
 - Packaging: `electron-builder` → Windows: NSIS installer + portable exe (`.github/workflows/windows.yml`, `windows-latest`) · macOS: universal dmg, ad-hoc signed via `build/mac-adhoc-sign.cjs`, not notarized (`.github/workflows/macos.yml`, `macos-latest`)
@@ -39,6 +40,8 @@ Routes are hash routes (`#/owners`) because the app loads from `file://`.
 | `/appointments` (`?view=day\|week`) | 6 Appointments |
 | `/invoices`, `/invoices/[id]`, `/invoices/[id]/print` | 7 Invoices |
 | `/settings` (clinic, prices, vaccines, users, devices, export, clinic server) | 8 Settings — Admin only |
+| `/chat`, `/chat/[id]` | Chat + voice calls (Phase 6 change request; needs the clinic server) |
+| `/people` | People: Teams-style profile cards (Phase 6 change request) |
 
 ## The one integration
 WhatsApp click-to-chat: `https://wa.me/<E164>?text=<encoded>` with templates in `lib/whatsapp.ts` (AR/EN): vaccination reminder, appointment reminder, invoice balance. Set `reminder_sent_at` when the button is clicked. **No WhatsApp Business API** — out of scope.

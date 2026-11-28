@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('clinicDesktop', {
   getBackground: () => ipcRenderer.invoke('app:getBackground'),
   setBackground: (on) => ipcRenderer.invoke('app:setBackground', !!on),
   print: () => ipcRenderer.invoke('app:print'),
+  // Chat and voice calls (Phase 6)
+  micAccess: () => ipcRenderer.invoke('media:mic'),
+  attention: (kind) => ipcRenderer.invoke('app:attention', kind === 'call' ? 'call' : 'message'),
+  setBadge: (n) => ipcRenderer.invoke('app:badge', Number(n) || 0),
   // Automatic updates (electron/updater.cjs)
   updateGet: () => ipcRenderer.invoke('update:get'),
   updateCheck: () => ipcRenderer.invoke('update:check'),

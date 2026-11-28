@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { all, audit, get, insert, nowIso, run, tx, update, uuid } from './core';
 import { addDays, today, toDateStr } from '../lib/dates';
 import type {
-  Appointment, ApptStatus, Attachment, AttachmentKind, ClinicSettings, Invoice, InvoiceItem, InvoiceStatus, Owner,
+  Availability, Appointment, ApptStatus, Attachment, AttachmentKind, ClinicSettings, Invoice, InvoiceItem, InvoiceStatus, Owner,
   Payment, PaymentMethod, Pet, PetStatus, Prescription, PriceItem, Role, Urgency, User, VaccineType, Vaccination, Visit, VisitStage, VisitType,
 } from './types';
 
@@ -27,6 +27,21 @@ export function saveNotifyOff(userId: string, off: string[]) {
   tx(() => update('users', userId, { notify_off: off.length ? off.join(',') : null }));
 }
 export const listUsers = () => all<User>('SELECT * FROM users ORDER BY role DESC, name');
+/** The clinic's people for the chat and the People page (Phase 6): active users, by name. */
+export const listPeople = () => all<User>('SELECT * FROM users WHERE is_active = 1 ORDER BY name COLLATE NOCASE');
+export const getUser = (id: string) => get<User>('SELECT * FROM users WHERE id = ?', [id]);
+export interface CardInput { job_title: string; phone: string; photo_url: string | null; availability: Availability | null; status_note: string }
+/** A profile card: your own (anyone), or anyone's (Admin). Synced like every user change; the server checks who. */
+export function saveCard(id: string, d: CardInput) {
+  tx(() => update('users', id, {
+    job_title: blank(d.job_title), phone: blank(d.phone), photo_url: d.photo_url || null,
+    availability: d.availability || null, status_note: blank(d.status_note?.slice(0, 140)),
+  }));
+}
+/** Just the availability (the quick status menu). */
+export function setAvailability(id: string, availability: Availability | null) {
+  tx(() => update('users', id, { availability }));
+}
 /** People who can be the vet on a visit: active Admins and Doctors. */
 export const listVets = () => all<User>("SELECT * FROM users WHERE is_active = 1 AND role IN ('ADMIN','DOCTOR') ORDER BY role = 'ADMIN' DESC, name");
 /** A temporary password that is easy to read out or type: no 0/O, 1/l/I. */

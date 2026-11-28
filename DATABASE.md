@@ -23,7 +23,7 @@ users (clinic staff) ──< visits.vet_id, invoices.created_by
 
 | Table | Key columns | Rule |
 |---|---|---|
-| **users** | name, email (unique), password_hash, role `ADMIN \| DOCTOR \| ASSISTANT` (v2; was `VET \| ASSISTANT`), locale `en \| ar`, is_active, notify_off (v3), must_change_password (v4) | Clinic staff logins only. One ADMIN minimum. A password set by the Admin is temporary: the person chooses their own at the next sign-in. |
+| **users** | name, email (unique), password_hash, role `ADMIN \| DOCTOR \| ASSISTANT` (v2; was `VET \| ASSISTANT`), locale `en \| ar`, is_active, notify_off (v3), must_change_password (v4); profile card (v6): job_title, phone, photo_url (small JPEG data URL), availability `BUSY \| DND \| BRB \| AWAY \| SURGERY` (null = automatic), status_note | Clinic staff logins only. One ADMIN minimum. A password set by the Admin is temporary: the person chooses their own at the next sign-in. Everyone may edit their own card; the Admin anyone's. |
 | **owners** | full_name, phone (unique-ish, warn on dup), whatsapp, email, address, national_id?, notes, status `ACTIVE \| ARCHIVED` | The human client. Search index on full_name + phone. |
 | **pets** | owner_id → owners, name, species `DOG \| CAT \| BIRD \| RABBIT \| REPTILE \| OTHER`, breed, sex `MALE \| FEMALE \| UNKNOWN`, is_neutered, date_of_birth, dob_is_estimate, color, microchip_no (unique nullable), photo_url, status `ACTIVE \| DECEASED \| TRANSFERRED`, deceased_at, notes | One owner per pet. Age computed from DOB at read time. |
 | **visits** | pet_id → pets, vet_id → users, visited_at, type `CHECKUP \| VACCINATION \| SURGERY \| EMERGENCY \| FOLLOW_UP \| OTHER`, complaint, weight_kg, temperature_c, diagnosis, treatment_notes, follow_up_at, invoice_id? → invoices; pre-diagnosis (v4): stage `WAITING \| WITH_VET \| DONE` (default DONE), urgency `ROUTINE \| SOON \| EMERGENCY`, history, heart_rate, resp_rate, intake_notes, intake_by → users, intake_at | The clinical event. Weight chart = `weight_kg` over `visited_at`. A visit can start as a pre-diagnosis by a Doctor (WAITING, in the vet's queue), be taken by the vet (WITH_VET) and completed as the same visit (DONE). |
@@ -52,6 +52,17 @@ users (clinic staff) ──< visits.vet_id, invoices.created_by
 - Owner balance ← Σ invoices.total − Σ payments.amount where status ≠ VOID
 - Vaccination "due" ← latest vaccination per (pet, vaccine_type) whose `next_due_at` ≤ today + 7 days
 - Invoice status ← payments sum (store it, but recompute on every payment write)
+
+## Chat (Phase 6): on the clinic server only
+The staff chat is **not** in the devices' SQLite file or the export: a private chat must reach only the people in it.
+It lives in the server's Postgres (`server/db.mjs`) and is in the nightly backup.
+
+| Table | Key columns | Rule |
+|---|---|---|
+| **chat_conversations** | clinic_id, kind `direct \| group \| clinic`, title, direct_key (the two user ids, one 1:1 chat per pair), created_by, last_seq | One `clinic` channel per clinic (every active user). |
+| **chat_members** | conversation_id, user_id, joined_at, left_at, last_read_seq, last_read_at | "Seen" = a member's `last_read_seq` ≥ the message's `seq`. Leaving sets `left_at`. |
+| **chat_messages** | id (made by the sending device, so a resend never duplicates), conversation_id, seq (`chat_seq`), sender_id, kind `text \| file \| call \| system`, body, file {id, name, mime, size, width, height}, reactions {emoji: [user ids]}, created_at, edited_at, deleted_at | Edit/delete: own messages only. Deleting clears the text and the file link. Calls and group changes are lines in the chat. |
+| **chat_files** | id, conversation_id, uploaded_by, name, mime, size | Bytes on the volume like X-rays (`files` table); only members of the chat can download them. |
 
 ## Deliberately out of v1
 Owner logins / portal, inventory & stock, multi-branch (`clinic_id` on every table), lab-result structured data, SMS/WhatsApp API delivery log, drug catalogue, boarding kennels. Each is a v2 table that attaches to this schema without changing it.

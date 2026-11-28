@@ -12,6 +12,8 @@ import { IntakeFormPage } from './screens/IntakeForm';
 import { Appointments } from './screens/Appointments';
 import { InvoicesList, InvoiceFormPage, InvoiceDetail, InvoicePrint } from './screens/Invoices';
 import { Settings } from './screens/Settings';
+import { ChatPage } from './screens/Chat';
+import { People } from './screens/People';
 import { useEffect, type ReactNode } from 'react';
 import { ForcedPasswordChange } from './components/Account';
 import { onLive } from './sync/engine';
@@ -60,6 +62,9 @@ export function App({ firstRun }: { firstRun: boolean }) {
           <Route path="invoices/:id" element={<InvoiceDetail />} />
           <Route path="invoices/:id/edit" element={<InvoiceFormPage />} />
           <Route path="invoices/:id/print" element={<InvoicePrint />} />
+          <Route path="chat" element={<ChatPage />} />
+          <Route path="chat/:id" element={<ChatPage />} />
+          <Route path="people" element={<People />} />
           <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

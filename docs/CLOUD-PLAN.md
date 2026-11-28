@@ -6,6 +6,7 @@ Status, 5 Nov 2026:
 - **Phase 5 built and tested locally** (devices, temporary passwords / reset / invite, pre-diagnosis queue): `scripts/sync-test.mjs` passes 23/23.
 - **Phase 2 (offline) built and tested locally:** `scripts/sync-test.mjs` passes 31/31, including two laptops working with the server unreachable and ending identical.
 - **Phase 4 built and tested locally:** files on the volume, nightly backup (volume + off-site bucket) with a tested restore, phone install, live check. `scripts/sync-test.mjs` passes 35/35. Ahmed's part: the R2 bucket and the live-check secrets (`docs/RAILWAY-SETUP.md`).
+- **Phase 6 (28 Nov) built and tested locally:** Teams-style chat (photos, files, timestamps, seen), voice calls, people cards. See **Phase 6** below.
 - Open points are at the end.
 
 ## What Ahmed asked for
@@ -198,6 +199,29 @@ How Phase 5 is built:
 | Devices | `src/components/Devices.tsx`, `GET /api/devices`, `POST /api/devices/revoke` | Settings → Devices (Admin, when connected): every signed-in device with its user, last seen / online now. **Sign out** ends that session at once (live message) or at its next sync; the device needs the password again. No limit on the number of devices; tested with 12 at once. |
 | Sign-in brake | `server/index.mjs` | Now counts only wrong passwords (10 per 5 minutes per address): all the clinic's devices share one internet address, so counting every sign-in would have blocked a busy morning. |
 
+## Phase 6 — clinic chat, people cards, voice calls (Ahmed, 28 Nov 2026)
+
+Ahmed asked for a Teams-style chat inside the clinic: "people inside the clinic chat, send images, send files, and
+also have voice calls … quick, timestamps and seen stamps … similar to Teams", and "people within the clinic to have
+their own cards (Teams style)".
+
+| Piece | Where | Notes |
+|---|---|---|
+| Where the chat lives | `server/chat.mjs`, Postgres `chat_*` tables (`server/db.mjs`) | On the clinic server, **not** in the laptops' records file or the export. Unlike clinic records, a private chat must reach only the people in it, so it isn't copied to every laptop. Every request is checked against the chat's members; someone else gets "no such chat". |
+| Quick | `/api/live` (the existing WebSocket), `src/chat/store.ts` | A message shows at once ("Sending…"), goes to the server, and the server pushes it to every open app of the members straight away (about 0.2 s here, no sync round). The message id is made on the device, so sending again after a lost reply never makes a copy; unsent messages go out by themselves when the connection is back. |
+| Timestamps, seen stamps | `chat_members.last_read_seq` | Every message shows its time (full date on hover), day dividers. Your messages show ✓ Sent, then 👁 Seen; under your latest one "Seen 10:32" (1:1) or "Seen by 2" / "Seen by everyone" (groups). A chat counts as read when it is on screen. "… is typing" live. |
+| Chats | `src/screens/Chat.tsx`, `/chat`, `/chat/:id` | 1:1 chats, named group chats (add people, rename, leave), and a **Whole clinic** channel everyone is in. Unread counts in the menu (and on the Mac Dock icon). Edit / delete your own messages, reactions (👍 ❤️ 😂 😮 😢 🙏), links open in the browser. |
+| Photos and files | `PUT/GET /api/chat/files/:id` | Attach, paste or drag in, up to 25 MB. Photos show in the chat (full size on click), other files open or save. Bytes are on the volume like X-rays and go into the nightly off-site backup. |
+| Voice calls | `server/calls.mjs`, `src/chat/call.ts`, `src/components/ChatAlerts.tsx` | 1:1, from a 1:1 chat, a person's card or the People page. The audio goes straight between the two devices (WebRTC, encrypted by the browser engine); the server only passes the set-up along the live connection. Rings on every device of the person, stops on the others when one answers; mute, hang up; 45 s ring. Busy / declined / not signed in are told to the caller. Every call is a line in the chat: "Call · 3:12", "Missed call" (with **Call back**), "Call declined". Phones get a push for a call when the app is closed. Between different networks some connections need a TURN relay (`docs/RAILWAY-SETUP.md`). |
+| People cards | `src/components/Person.tsx`, `src/screens/People.tsx`, `/people`, users schema v6 | Photo, job title, phone, status message and a status: **Automatic** (Available / Away when idle 5 min or the window is hidden / Offline), or Busy, Do not disturb, Be right back, Away, In surgery; "In a call" by itself. The card has Chat, Call, email and phone. Your own card from your name in the sidebar or **My card**; the Admin can edit anyone's. Cards are user rows, so they sync and work offline; the server lets each person change only their own. |
+| Notifications | `ChatAnnouncer`, `server/notify.mjs` `chatPushText` | In the app: a toast and a soft sound. Desktop window in the tray or behind: a system notification (click opens the chat) and a flashing taskbar button (Windows) or bouncing Dock icon (Mac). Phones / browsers not in use: Web Push. Do not disturb: no sounds or pop-ups, calls ring silently. |
+| Desktop | `electron/main.cjs` | Microphone permission (macOS asks once, `NSMicrophoneUsageDescription`; Windows' privacy switch is reported in the app), attention flash, Dock badge. Same code on Windows and Mac. |
+| Backup | `server/backup.mjs` | Chat tables are in the nightly backup and restored with `RESTORE_FROM`. |
+| Tests | `scripts/sync-test.mjs` "phase6" | Two desktop apps: card edit reaches the other laptop; message A → B, unread badge, timestamp, Sent → Seen, typing, reply; photo shown and PDF opened with the same bytes; Reception can't read the 1:1 chat or its files; group chat with a phone push; a real call with audio both ways, mute, hang up, logged; declined and missed calls; chat back after a restore. |
+
+Not in Phase 6 (say if wanted): group voice calls (3+ people), video calls and screen sharing, voice messages,
+message search, replying to / quoting one message, chat on a laptop without the clinic server.
+
 ## Scope impact (SCOPE §10)
 
 These are outside SCOPE §4, so they are change requests, quoted at list price and waived at Dr. Waleed's discretion:
@@ -208,6 +232,7 @@ These are outside SCOPE §4, so they are change requests, quoted at list price a
 - **Built for several clinics** (`clinic_id`, platform owner console): SCOPE §5 lists multi-clinic as v2.
 - **Phase 5:** the pre-assessment step (a new workflow), device management, and invite / password reset.
 - **Hosting under Ahmed's account** instead of Dr. Waleed's (§4 and §8).
+- **Phase 6:** staff chat (with photos and files), voice calls and people cards: at least two extra screens (Chat, People) and a second real-time feature next to the one WhatsApp integration; quote as extra screens + integration from the add-on list.
 
 The rest moves the project back towards the scope: the phone install (§4, §7.8), Railway hosting in the EU (§8), and the nightly backup (§7.7).
 

@@ -5,7 +5,7 @@
 //  * timestamps are ISO-8601 text; dates-only (date_of_birth) are 'YYYY-MM-DD';
 //  * vaccine_types.species is a comma-separated list ('DOG,CAT') instead of a Postgres array;
 //  * attachments keep the file bytes in attachment_blobs so one .sqlite file is the whole backup.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 const species = `'DOG','CAT','BIRD','RABBIT','REPTILE','OTHER'`;
 const visitType = `'CHECKUP','VACCINATION','SURGERY','EMERGENCY','FOLLOW_UP','OTHER'`;
@@ -20,6 +20,13 @@ const visitIntake = `stage TEXT NOT NULL DEFAULT 'DONE' CHECK (stage IN ('WAITIN
   intake_notes TEXT,
   intake_by TEXT REFERENCES users(id),
   intake_at TEXT`;
+// Profile card (Phase 6, Teams style): what the others see on your card and next to your name in the chat.
+// availability: NULL = automatic (Available / Away / Offline from the app), or a status the person chose.
+const userCard = `job_title TEXT,
+  phone TEXT,
+  photo_url TEXT,
+  availability TEXT CHECK (availability IN ('BUSY','DND','BRB','AWAY','SURGERY')),
+  status_note TEXT`;
 const ts = `created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
 
@@ -38,6 +45,7 @@ CREATE TABLE users (
   is_active INTEGER NOT NULL DEFAULT 1,
   notify_off TEXT,
   must_change_password INTEGER NOT NULL DEFAULT 0,
+  ${userCard},
   ${ts}
 );
 
@@ -284,6 +292,8 @@ export const MIGRATIONS: Record<number, string> = {
   `,
   // v5 (5 Nov 2026, Phase 2): each queued change remembers who made it, so it is sent under that person's sign-in.
   5: `ALTER TABLE sync_outbox ADD COLUMN user_id TEXT;`,
+  // v6 (28 Nov 2026, Phase 6): profile cards. The chat itself lives on the clinic server, not in this file.
+  6: userCard.split(',\n').map((c) => `ALTER TABLE users ADD COLUMN ${c.trim()};`).join('\n'),
 };
 
 /** Tables included in the one-click export, in dependency order. */

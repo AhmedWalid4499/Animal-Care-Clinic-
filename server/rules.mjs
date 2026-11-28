@@ -7,8 +7,12 @@ const ADMIN_ONLY = new Set(['users', 'clinic_settings', 'price_items', 'vaccine_
 const CLINICAL = new Set(['visits', 'prescriptions', 'vaccinations']);
 // An assistant may mark a due vaccination as reminded (the WhatsApp "Remind" button), nothing else clinical.
 const ASSISTANT_VACCINATION_COLS = new Set(['reminder_sent_at', 'updated_at']);
-// Everyone may change these on their own user row: the bell's on/off switches, and their own password.
-const OWN_USER_COLS = new Set(['notify_off', 'password_hash', 'must_change_password', 'updated_at']);
+// Everyone may change these on their own user row: the bell's on/off switches, their own password, and their own
+// profile card (Phase 6: job title, phone, photo, availability, status note).
+const OWN_USER_COLS = new Set([
+  'notify_off', 'password_hash', 'must_change_password', 'updated_at',
+  'job_title', 'phone', 'photo_url', 'availability', 'status_note',
+]);
 
 /**
  * @param {'ADMIN'|'DOCTOR'|'ASSISTANT'} role
