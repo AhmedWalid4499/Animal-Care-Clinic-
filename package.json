@@ -95,6 +95,9 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "minimumSystemVersion": "11.0",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Animal Care Clinic uses the microphone for voice calls between clinic staff."
+      },
       "artifactName": "AnimalCareClinic-${version}-mac.${ext}"
     },
     "dmg": {

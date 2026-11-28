@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp, useQuery, type Theme } from '../lib/app';
-import { getSettings, newFoundCount } from '../db/repo';
+import { getSettings, getUser, newFoundCount } from '../db/repo';
 import { userRoles } from '../db/types';
 import { Icon } from './ui';
 import { SideUpdateStatus, UpdateBanner, useUpdateState } from './Updates';
@@ -12,6 +12,9 @@ import { NotificationAnnouncer, NotificationBell, RefusedAnnouncer } from './Not
 import { ChangePasswordDialog } from './Account';
 import { InstallPrompt, LaunchHandler, useInstall } from './InstallPrompt';
 import { WardWatcher } from '../screens/Ward';
+import { useChat } from '../chat/store';
+import { CallPanel, ChatAnnouncer } from './ChatAlerts';
+import { PersonAvatar, ProfileCard, useStatus } from './Person';
 
 export function Layout() {
   const { t, user, setUser, isAdmin, canVisit, locale, setLocale, theme, setTheme } = useApp();
@@ -21,6 +24,10 @@ export function Layout() {
   const [pwDialog, setPwDialog] = useState(false);
   const inst = useInstall();
   useSearchShortcut();
+  const [myCard, setMyCard] = useState(false);
+  const chat = useChat();
+  const me = useQuery(() => (user ? getUser(user.id) : undefined), [user?.id]);
+  const myStatus = useStatus(me);
   // Each screen starts at the top and slides in (see .route-enter in styles.css).
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -33,8 +40,11 @@ export function Layout() {
   const foundNew = useQuery(newFoundCount);
   const items: Item[] = [
     { to: '/', icon: 'home', label: t('nav.dashboard'), end: true, group: 'day' },
+    // Staff chat and calls (change request, 28 Nov 2026): on the phone's bottom bar too, with its unread count.
+    { to: '/chat', icon: 'chat', label: t('nav.chat'), group: 'day', count: chat.unread },
     { to: '/owners', icon: 'users', label: t('nav.owners'), group: 'day' },
     { to: '/appointments', icon: 'calendar', label: t('nav.appointments'), group: 'day' },
+    { to: '/people', icon: 'idcard', label: t('nav.people'), sideOnly: true, group: 'day' },
     { to: '/ward', icon: 'stethoscope', label: t('ward.title'), sideOnly: true, group: 'day' },
     { to: '/lost-found', icon: 'paw', label: t('lostFound.title'), sideOnly: true, group: 'day', count: foundNew },
     // Invoices, Reports and the Price list (the tabs on top of each move between them).
@@ -89,10 +99,15 @@ export function Layout() {
               <NotificationBell />
             </div>
             <SideUpdateStatus />
-            <div className="who">
-              <b>{user?.name}</b>
-              <span className="muted">{userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
-            </div>
+            {/* Your name opens your profile card (status, photo, job title). */}
+            <button type="button" className="who" onClick={() => setMyCard(true)} title={t('people.myCard')}>
+              <PersonAvatar user={me ?? user} size="sm" status={myStatus} />
+              <span>
+                <b>{user?.name}</b>
+                <span className="muted">{userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')}</span>
+                {myStatus && <span className={`who-status st-${myStatus}`}>{t(`status.${myStatus}`)}</span>}
+              </span>
+            </button>
             <button className="linkbtn" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}>{t('app.language')}</button>
             <button className="linkbtn" onClick={() => setTheme(nextTheme[theme])}>
               {t('app.theme')}: {t(`app.theme${theme[0].toUpperCase()}${theme.slice(1)}`)}
@@ -106,7 +121,10 @@ export function Layout() {
         <RefusedAnnouncer />
         <WardWatcher />
         <LaunchHandler />
+        <ChatAnnouncer />
+        <CallPanel />
         {pwDialog && <ChangePasswordDialog onClose={() => setPwDialog(false)} />}
+        {myCard && user && <ProfileCard userId={user.id} onClose={() => setMyCard(false)} />}
         <div className="mobile-bell"><NotificationBell floating /></div>
         <main className="main">
           <InstallPrompt />
@@ -120,6 +138,7 @@ export function Layout() {
           <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => (isActive || inSection(i) ? 'active' : '')}>
             <Icon name={i.icon} />
             {i.label}
+            {i.count ? <span className="nav-count">{i.count > 99 ? '99+' : i.count}</span> : null}
           </NavLink>
         ))}
       </nav>

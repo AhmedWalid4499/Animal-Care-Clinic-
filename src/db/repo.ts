@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { all, audit, get, getActor, insert, nowIso, run, tx, update, uuid } from './core';
 import { addDays, localDateOf, today, toDateStr } from '../lib/dates';
 import type {
-  Appointment, ApptStatus, Attachment, AttachmentKind, ChartKind, ChartMark, ClinicSettings, Invoice, InvoiceItem, InvoiceStatus, Owner,
+  Availability, Appointment, ApptStatus, Attachment, AttachmentKind, ChartKind, ChartMark, ClinicSettings, Invoice, InvoiceItem, InvoiceStatus, Owner,
   Admission, CareTask, CareTaskStatus, Consent, PackageItem, PackageType, PetPackage, PackageUse, Purchase, PurchaseItem, Supplier, SupplierPayment, WaMessage, Drug, ExamFields, Expense, ExpenseCategory, FoundReport, LabResult, Payment, RequestKind, RequestStatus, TestRequest, PaymentMethod, Pet, PetStatus, Prescription, PriceItem, Role, Species, StockMove, TemplateRx, TreatmentTemplate, Urgency, User, VaccineType, Vaccination, Visit, VisitStage, VisitType,
 } from './types';
 import { EXAM_KEYS, ROLES, SPECIES, highestRole, userRoles } from './types';
@@ -40,6 +40,21 @@ export function saveNotifyOff(userId: string, off: string[]) {
   tx(() => update('users', userId, { notify_off: off.length ? off.join(',') : null }));
 }
 export const listUsers = () => all<User>('SELECT * FROM users ORDER BY role DESC, name');
+/** The clinic's people for the chat and the People page: active staff, by name (lab accounts use the extranet only). */
+export const listPeople = () => all<User>("SELECT * FROM users WHERE is_active = 1 AND role <> 'LAB' ORDER BY name COLLATE NOCASE");
+export const getUser = (id: string) => get<User>('SELECT * FROM users WHERE id = ?', [id]);
+export interface CardInput { job_title: string; phone: string; photo_url: string | null; availability: Availability | null; status_note: string }
+/** A profile card: your own (anyone), or anyone's (Admin). Synced like every user change; the server checks who. */
+export function saveCard(id: string, d: CardInput) {
+  tx(() => update('users', id, {
+    job_title: blank(d.job_title), phone: blank(d.phone), photo_url: d.photo_url || null,
+    availability: d.availability || null, status_note: blank(d.status_note?.slice(0, 140)),
+  }));
+}
+/** Just the availability (the quick status menu). */
+export function setAvailability(id: string, availability: Availability | null) {
+  tx(() => update('users', id, { availability }));
+}
 /** Clinic staff (Settings → Users); lab accounts have their own tab. */
 export const listStaff = () => all<User>("SELECT * FROM users WHERE role <> 'LAB' ORDER BY role DESC, name");
 /** Lab doctors' accounts for the lab extranet (Settings → Lab extranet). */

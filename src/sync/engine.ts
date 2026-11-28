@@ -62,7 +62,7 @@ export async function checkServer(url: string): Promise<boolean> {
   }
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
@@ -491,6 +491,18 @@ export async function downloadAttachment(id: string): Promise<Uint8Array | null>
   await flush();
   return bytes;
 }
+/** Bytes up or down as the signed-in person (chat photos and files). Throws ApiError like call(). */
+export async function apiBytes(path: string, init: RequestInit = {}, ms = 120_000): Promise<Response> {
+  const token = currentToken();
+  if (!token) throw new ApiError(401, 'signed out');
+  const r = await raw(path, init, token, ms);
+  if (r.status === 401) deviceRevoked();
+  if (!r.ok) {
+    const body = (await r.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(r.status, body.error ?? `HTTP ${r.status}`);
+  }
+  return r;
+}
 let filesRunning = false;
 export async function syncFiles() {
   const token = currentToken();
@@ -533,6 +545,14 @@ let retry = 2000;
 let liveWanted = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 let localTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Send a message up the live connection (chat typing, idle, call set-up). false = not connected right now. */
+export function sendLive(m: Record<string, unknown>): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(m));
+  return true;
+}
+export const liveOpen = () => !!ws && ws.readyState === WebSocket.OPEN;
 
 function startLive() {
   liveWanted = true;

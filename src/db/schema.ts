@@ -6,7 +6,7 @@ import type { Database } from 'sql.js';
 //  * timestamps are ISO-8601 text; dates-only (date_of_birth) are 'YYYY-MM-DD';
 //  * vaccine_types.species is a comma-separated list ('DOG,CAT') instead of a Postgres array;
 //  * attachments keep the file bytes in attachment_blobs so one .sqlite file is the whole backup.
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 // HAMSTER, TURTLE: added 20 Nov 2026 with the Body tab (change request, Ahmed), schema v23.
 const species = `'DOG','CAT','BIRD','RABBIT','REPTILE','HAMSTER','TURTLE','OTHER'`;
@@ -53,6 +53,13 @@ const chartMarks = `CREATE TABLE IF NOT EXISTS pet_chart_marks (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS pet_chart_marks_part ON pet_chart_marks(pet_id, chart, part);`;
+// Profile card (chat change request, 28 Nov 2026, Teams style): what the others see on your card and next to your name in the chat.
+// availability: NULL = automatic (Available / Away / Offline from the app), or a status the person chose.
+const userCard = `job_title TEXT,
+  phone TEXT,
+  photo_url TEXT,
+  availability TEXT CHECK (availability IN ('BUSY','DND','BRB','AWAY','SURGERY')),
+  status_note TEXT`;
 const ts = `created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
 
@@ -419,6 +426,7 @@ CREATE TABLE users (
   notify_off TEXT,
   must_change_password INTEGER NOT NULL DEFAULT 0,
   lab_name TEXT,
+  ${userCard},
   ${ts}
 );
 
@@ -799,6 +807,8 @@ ${v22Cols}`,
     ALTER TABLE consents_v26 RENAME TO consents;
     CREATE INDEX consents_pet ON consents(pet_id);
   `,
+  // v27 (28 Nov 2026, change request): profile cards for the staff chat. The chat itself lives on the clinic server.
+  27: userCard.split(',\n').map((c) => `ALTER TABLE users ADD COLUMN ${c.trim()};`).join('\n'),
 };
 
 /** Tables included in the one-click export, in dependency order. */

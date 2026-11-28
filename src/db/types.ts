@@ -50,11 +50,14 @@ export interface ChartMark {
   shade: string | null; notes: string | null; updated_by: string | null; updated_at: string; updated_by_name?: string | null;
 }
 
+export const AVAILABILITY = ['BUSY', 'DND', 'BRB', 'AWAY', 'SURGERY'] as const;
+export type Availability = (typeof AVAILABILITY)[number];
 export interface User {
   id: string; name: string; email: string; password_hash: string; role: Role; locale: Locale; is_active: number; notify_off?: string | null; must_change_password?: number;
   roles?: string | null;
   /** LAB accounts only: the lab's name, shown with its results (schema v24). */
   lab_name?: string | null;
+  job_title?: string | null; phone?: string | null; photo_url?: string | null; availability?: Availability | null; status_note?: string | null;
 }
 /**
  * Everything a person is (schema v14: users.roles, e.g. "ADMIN,DOCTOR"). Before v14 there was one role, and an Admin was

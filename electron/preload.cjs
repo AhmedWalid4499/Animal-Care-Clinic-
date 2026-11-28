@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('clinicDesktop', {
   savePdf: (name, pageSize) => ipcRenderer.invoke('pdf:save', { name: String(name), pageSize: pageSize === 'A4' ? 'A4' : 'A5' }),
   pdf: (pageSize) => ipcRenderer.invoke('app:pdf', pageSize),
   probe: (url) => ipcRenderer.invoke('app:probe', url),
+  // Chat and voice calls (Phase 7)
+  micAccess: () => ipcRenderer.invoke('media:mic'),
+  attention: (kind) => ipcRenderer.invoke('app:attention', kind === 'call' ? 'call' : 'message'),
+  setBadge: (n) => ipcRenderer.invoke('app:badge', Number(n) || 0),
   // Automatic updates (electron/updater.cjs)
   updateGet: () => ipcRenderer.invoke('update:get'),
   updateCheck: () => ipcRenderer.invoke('update:check'),

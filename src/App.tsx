@@ -22,6 +22,8 @@ import { PrescriptionPrint, TemplatePrint } from './screens/Prescription';
 import { ConsentNew, ConsentView } from './screens/Consent';
 import { Ward } from './screens/Ward';
 import { DrugsPage, PricesPage, TemplatesPage, VaccinesPage } from './components/Sections';
+import { ChatPage } from './screens/Chat';
+import { People } from './screens/People';
 import { useEffect, type ReactNode } from 'react';
 import { OwnerCardPrint } from './components/OwnerPage';
 import { CaseReport, LabReportPrint, RequestForm } from './screens/Documents';
@@ -107,6 +109,9 @@ export function App({ firstRun }: { firstRun: boolean }) {
           <Route path="packages" element={<AdminOnly><PackagesPage /></AdminOnly>} />
           <Route path="templates" element={<ClinicalOnly><TemplatesPage /></ClinicalOnly>} />
           <Route path="templates/:id/print" element={<ClinicalOnly><TemplatePrint /></ClinicalOnly>} />
+          <Route path="chat" element={<ChatPage />} />
+          <Route path="chat/:id" element={<ChatPage />} />
+          <Route path="people" element={<People />} />
           <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
           <Route path="account" element={<MySettings />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -11,7 +11,7 @@ import bcrypt from 'bcryptjs';
 import { WebSocketServer } from 'ws';
 import { createPool, migrate } from './db.mjs';
 import { applyChanges, assignOwnerCodes, bootstrapRows, pullSince } from './sync.mjs';
-import { sendPush, setupPush } from './notify.mjs';
+import { callPushText, chatPushText, pushTo, sendPush, setupPush } from './notify.mjs';
 import { backupStatus, dump, restore, runBackup, scheduleBackups } from './backup.mjs';
 import { MAX_FILE, fileBytes, readBody, saveFile, storageInfo, validFileId } from './files.mjs';
 import { handleOwnerPage, ownerPagesChanged } from './portal.mjs';
@@ -20,6 +20,8 @@ import { handleTag } from './tags.mjs';
 import { handleClinicPage } from './clinic-page.mjs';
 import { handleLab } from './lab.mjs';
 import { runReminders, scheduleWhatsApp, sendTest, waStatus } from './whatsapp.mjs';
+import * as chat from './chat.mjs';
+import { createCalls } from './calls.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
@@ -207,6 +209,219 @@ function deliver(clinicId, notifications) {
   sendPush(pool, notifications).catch((e) => console.warn('push', e.message));
 }
 
+// ---------------------------------------------------------------- chat, presence, calls (Phase 7)
+function sendTo(ws, msg) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+function socketsOf(clinicId, userId) {
+  return [...(sockets.get(clinicId) || [])].filter((ws) => ws.readyState === 1 && ws.userId === userId);
+}
+/** Send a live message to every open app of these people. */
+function toUsers(clinicId, userIds, msg) {
+  const ids = new Set(userIds);
+  const json = JSON.stringify(msg);
+  for (const ws of sockets.get(clinicId) || []) if (ws.readyState === 1 && ids.has(ws.userId)) ws.send(json);
+}
+/** Someone is "active" on a device when it is open and they used it in the last few minutes (the app says when idle). */
+const activeSomewhere = (clinicId, userId) => socketsOf(clinicId, userId).some((ws) => !ws.idle);
+
+// Presence: online (an app open and in use), away (open but idle / in the tray / hidden), offline; plus "in a call".
+const presence = new Map(); // `${clinic}|${user}` → { state, in_call, last_seen }
+function presenceNow(clinicId, userId) {
+  const open = socketsOf(clinicId, userId);
+  const state = open.some((ws) => !ws.idle) ? 'online' : open.length ? 'away' : 'offline';
+  return { state, in_call: calls.inCall(clinicId, userId) };
+}
+function updatePresence(clinicId, userIds) {
+  for (const userId of new Set(userIds)) {
+    const key = `${clinicId}|${userId}`;
+    const prev = presence.get(key);
+    const next = { ...presenceNow(clinicId, userId), last_seen: new Date().toISOString() };
+    if (prev && prev.state === 'offline' && next.state === 'offline') continue;
+    presence.set(key, next);
+    if (!prev || prev.state !== next.state || prev.in_call !== next.in_call) broadcast(clinicId, { type: 'presence', userId, ...next });
+  }
+}
+async function presenceList(clinicId) {
+  const seen = (await pool.query('SELECT user_id, MAX(last_seen) AS at FROM sessions WHERE clinic_id = $1 GROUP BY user_id', [clinicId])).rows;
+  const out = {};
+  for (const r of seen) out[r.user_id] = { state: 'offline', in_call: false, last_seen: r.at };
+  for (const [key, p] of presence) {
+    const [c, u] = key.split('|');
+    if (c === clinicId) out[u] = { ...p, ...presenceNow(clinicId, u), last_seen: p.state === 'offline' ? p.last_seen : new Date().toISOString() };
+  }
+  return out;
+}
+
+/**
+ * A new or changed chat message: to every open app of the chat's members at once (that is what makes chat feel
+ * instant), and as Web Push to members who aren't using the app anywhere right now (phone in the pocket).
+ */
+async function deliverChat(clinicId, { message, members, conversation, isNew = true, newConversation = null }) {
+  if (newConversation) toUsers(clinicId, members, { type: 'chat:conversation', conversation: newConversation });
+  toUsers(clinicId, members, { type: 'chat:message', message });
+  if (!isNew || message.kind === 'system' || message.kind === 'call') return;
+  const users = await chat.clinicUsers(pool, clinicId);
+  const sender = users.get(message.sender_id)?.name ?? '';
+  for (const id of members) {
+    const u = users.get(id);
+    if (id === message.sender_id || !u?.active || u.availability === 'DND' || activeSomewhere(clinicId, id)) continue;
+    pushTo(pool, id, chatPushText({ locale: u.locale, sender, conversation, message }), 6 * 3600).catch((e) => console.warn('chat push', e.message));
+  }
+}
+
+const calls = createCalls({
+  socketsOf,
+  sendTo,
+  isActiveUser: async (clinicId, userId) => !!(await chat.clinicUsers(pool, clinicId)).get(userId)?.active,
+  onChange: updatePresence,
+  onRinging: async (call) => {
+    if (activeSomewhere(call.clinicId, call.to)) return;
+    const users = await chat.clinicUsers(pool, call.clinicId);
+    const callee = users.get(call.to);
+    if (!callee?.active) return;
+    pushTo(pool, call.to, callPushText({ locale: callee.locale, caller: users.get(call.from)?.name ?? '', callId: call.id }), 60).catch(() => {});
+  },
+  onFinished: async (call, status, seconds) => {
+    try {
+      const r = await chat.recordCall(pool, call.clinicId, call.from, call.to, status, seconds);
+      await deliverChat(call.clinicId, { message: r.message, members: r.members, conversation: r.conversation, newConversation: r.created ? r.conversation : null });
+      if (status === 'missed' && !activeSomewhere(call.clinicId, call.to)) {
+        const users = await chat.clinicUsers(pool, call.clinicId);
+        const callee = users.get(call.to);
+        if (callee?.active) await pushTo(pool, call.to, callPushText({ locale: callee.locale, caller: users.get(call.from)?.name ?? '', callId: call.id, conversationId: r.conversation.id, missed: true }));
+      }
+    } catch (e) {
+      console.warn('call record', e.message);
+    }
+  },
+});
+
+// Members of a chat, for typing indicators (asked a few times a second at most; kept for 30 s).
+const memberCache = new Map();
+async function cachedMembers(clinicId, userId, conversationId) {
+  const hit = memberCache.get(conversationId);
+  if (hit && Date.now() - hit.at < 30_000 && hit.clinicId === clinicId) return hit.members.includes(userId) ? hit.members : null;
+  try {
+    await chat.access(pool, clinicId, userId, conversationId);
+  } catch {
+    return null;
+  }
+  const members = await chat.memberIds(pool, conversationId);
+  memberCache.set(conversationId, { clinicId, members, at: Date.now() });
+  return members;
+}
+
+/** Messages an app sends up the live connection: idle / active, typing, and call set-up. */
+async function onClientMessage(ws, m) {
+  if (!m || typeof m.type !== 'string') return;
+  if (m.type === 'idle') {
+    ws.idle = !!m.idle;
+    updatePresence(ws.clinicId, [ws.userId]);
+  } else if (m.type === 'typing' && chat.isUuid(m.conversationId)) {
+    const members = await cachedMembers(ws.clinicId, ws.userId, m.conversationId);
+    if (members) toUsers(ws.clinicId, members.filter((u) => u !== ws.userId), { type: 'chat:typing', conversationId: m.conversationId, userId: ws.userId });
+  } else if (m.type === 'call') {
+    await calls.handle(ws, m);
+  }
+}
+
+/** Where calls find each other: STUN (public address) always; a TURN relay when one is set in Railway (TURN_URL…). */
+function iceServers() {
+  if (process.env.ICE_SERVERS) {
+    try {
+      return JSON.parse(process.env.ICE_SERVERS);
+    } catch {
+      console.warn('ICE_SERVERS is not valid JSON; using the default STUN servers');
+    }
+  }
+  const list = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  if (process.env.TURN_URL) list.push({ urls: process.env.TURN_URL.split(',').map((s) => s.trim()).filter(Boolean), username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  return list;
+}
+
+async function chatApi(req, res, url, s) {
+  const p = url.pathname;
+  const me = s.user;
+  if (me.role === 'LAB') return send(res, 403, { error: 'the chat is for clinic staff' });
+  if (p === '/api/chat/conversations' && req.method === 'GET') {
+    return send(res, 200, { conversations: await chat.listConversations(pool, s.clinicId, me.id), presence: await presenceList(s.clinicId) });
+  }
+  if (p === '/api/chat/conversations' && req.method === 'POST') {
+    const b = await readJson(req);
+    if (b.kind === 'direct') {
+      const { conv, created } = await chat.ensureDirect(pool, s.clinicId, me.id, String(b.user_id ?? ''));
+      const conversation = await chat.getConversation(pool, s.clinicId, me.id, conv.id);
+      if (created) toUsers(s.clinicId, [me.id], { type: 'chat:conversation', conversation });
+      return send(res, 200, { conversation });
+    }
+    if (b.kind === 'group') {
+      const r = await chat.createGroup(pool, s.clinicId, me, b.title, b.user_ids);
+      await deliverChat(s.clinicId, { message: r.message, members: r.members, conversation: r.conversation, newConversation: r.conversation });
+      return send(res, 200, { conversation: r.conversation });
+    }
+    return send(res, 400, { error: 'kind must be direct or group' });
+  }
+  if (p === '/api/chat/presence' && req.method === 'GET') return send(res, 200, { presence: await presenceList(s.clinicId) });
+  if (p === '/api/chat/ice' && req.method === 'GET') return send(res, 200, { iceServers: iceServers() });
+
+  let m = /^\/api\/chat\/conversations\/([^/]+)(\/messages|\/read)?$/.exec(p);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (!m[2] && req.method === 'GET') return send(res, 200, { conversation: await chat.getConversation(pool, s.clinicId, me.id, id) });
+    if (!m[2] && req.method === 'POST') {
+      const r = await chat.updateGroup(pool, s.clinicId, me, id, await readJson(req));
+      memberCache.delete(id);
+      for (const msg of r.messages) await deliverChat(s.clinicId, { message: msg, members: r.members, conversation: r.conversation });
+      toUsers(s.clinicId, r.members, { type: 'chat:conversation', conversation: r.conversation, left: r.left ? me.id : undefined });
+      return send(res, 200, { conversation: r.conversation });
+    }
+    if (m[2] === '/messages' && req.method === 'GET') {
+      return send(res, 200, await chat.listMessages(pool, s.clinicId, me.id, id, { before: url.searchParams.get('before'), after: url.searchParams.get('after'), limit: url.searchParams.get('limit') }));
+    }
+    if (m[2] === '/messages' && req.method === 'POST') {
+      const r = await chat.postMessage(pool, s.clinicId, me, id, await readJson(req));
+      if (!r.duplicate) await deliverChat(s.clinicId, { message: r.message, members: r.members, conversation: r.conversation });
+      return send(res, 200, { message: r.message });
+    }
+    if (m[2] === '/read' && req.method === 'POST') {
+      const { seq } = await readJson(req);
+      const r = await chat.markRead(pool, s.clinicId, me.id, id, seq);
+      if (r) toUsers(s.clinicId, r.members, { type: 'chat:read', conversationId: id, userId: me.id, seq: r.seq, at: r.at });
+      return send(res, 200, { ok: true, ...(r ? { seq: r.seq, at: r.at } : {}) });
+    }
+  }
+  m = /^\/api\/chat\/messages\/([^/]+)$/.exec(p);
+  if (m && req.method === 'POST') {
+    const b = await readJson(req);
+    const r = await chat.changeMessage(pool, s.clinicId, me, decodeURIComponent(m[1]), { body: b.body, remove: !!b.delete, react: b.react });
+    if (!r.unchanged) toUsers(s.clinicId, r.members, { type: 'chat:message', message: r.message });
+    return send(res, 200, { message: r.message });
+  }
+  m = /^\/api\/chat\/files\/([^/]+)$/.exec(p);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (!chat.isUuid(id) || !validFileId(id)) return send(res, 400, { error: 'bad file id' });
+    if (req.method === 'PUT') {
+      const conversationId = url.searchParams.get('conversation') ?? '';
+      await chat.access(pool, s.clinicId, me.id, conversationId); // before reading the bytes
+      const bytes = await readBody(req, MAX_FILE);
+      if (!bytes.length) return send(res, 400, { error: 'empty file' });
+      await chat.registerFile(pool, s.clinicId, me, { id, conversationId, name: url.searchParams.get('name'), mime: req.headers['content-type'], size: bytes.length });
+      const saved = await saveFile(pool, s.clinicId, id, bytes);
+      return send(res, 200, { ok: true, ...saved });
+    }
+    if (req.method === 'GET') {
+      const f = await chat.fileAccess(pool, s.clinicId, me.id, id);
+      const bytes = f ? fileBytes(s.clinicId, id) : null;
+      if (!bytes) return send(res, 404, { error: 'file not found' });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'X-Server-Time': new Date().toISOString(), ...cors });
+      return res.end(bytes);
+    }
+  }
+  return send(res, 404, { error: 'not found' });
+}
+
 // ---------------------------------------------------------------- routes
 async function api(req, res, url) {
   const p = url.pathname;
@@ -243,6 +458,7 @@ async function api(req, res, url) {
   if (!s) return send(res, 401, { error: 'Signed out. Sign in again.' });
 
   if (p === '/api/me' && req.method === 'GET') return send(res, 200, { user: s.user, clinicId: s.clinicId });
+  if (p.startsWith('/api/chat/')) return chatApi(req, res, url, s);
   if (p === '/api/logout' && req.method === 'POST') {
     await pool.query('DELETE FROM sessions WHERE token_hash = $1', [s.tokenHash]);
     return send(res, 200, { ok: true });
@@ -465,12 +681,14 @@ const server = http.createServer(async (req, res) => {
     }))) return;
     return serveStatic(req, res, url);
   } catch (e) {
-    console.error(req.method, url.pathname, e);
+    // A refusal (404 not yours, 403, 409…) is one line; anything else is a real error with its stack.
+    if (e.status && e.status < 500) console.warn(req.method, url.pathname, e.status, e.message);
+    else console.error(req.method, url.pathname, e);
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'server error' });
   }
 });
 
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 server.on('upgrade', async (req, socket, head) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname !== '/api/live') return socket.destroy();
@@ -482,14 +700,31 @@ server.on('upgrade', async (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.deviceId = s.deviceId;
     ws.userId = s.user.id;
+    ws.clinicId = s.clinicId;
     ws.tokenHash = s.tokenHash;
+    ws.idle = false;
     ws.alive = true;
     ws.on('pong', () => (ws.alive = true));
     const set = sockets.get(s.clinicId) || new Set();
     set.add(ws);
     sockets.set(s.clinicId, set);
-    ws.on('close', () => set.delete(ws));
+    ws.on('close', () => {
+      set.delete(ws);
+      calls.socketClosed(ws);
+      updatePresence(s.clinicId, [ws.userId]);
+    });
+    ws.on('message', (raw) => {
+      let m;
+      try {
+        m = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      onClientMessage(ws, m).catch((e) => console.warn('live message', e.message));
+    });
     ws.send(JSON.stringify({ type: 'hello' }));
+    updatePresence(s.clinicId, [ws.userId]);
+    calls.socketOpened(ws);
   });
 });
 setInterval(() => {

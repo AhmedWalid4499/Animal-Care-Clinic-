@@ -134,6 +134,25 @@ After that:
 2. **Android:** tap **Install the app** in the banner (or Chrome's ⋮ menu → **Install app**). **iPhone:** tap **Share** → **Add to Home Screen**.
 3. Open it from the home screen. It works without a connection once signed in, and the bell can turn on notifications for the phone.
 
+## Voice calls between different networks (optional)
+
+Calls go straight between the two devices. In the clinic (same Wi-Fi) and on most home and mobile connections
+that works as it is: the app finds the other device through a public STUN server (Google's, `stun.l.google.com`,
+which only sees the device's internet address, never the call). Some mobile networks and office firewalls block
+direct connections; a call there rings but stays on "Connecting…" and drops. The fix is a **TURN relay** that passes
+the audio along. Any TURN service works (for example Cloudflare Calls TURN, or metered.ca, both with a free tier):
+
+1. Create a TURN credential at the provider.
+2. Railway → app service → **Variables** → add:
+   ```
+   TURN_URL=turn:<host>:3478,turns:<host>:5349
+   TURN_USERNAME=<username>
+   TURN_CREDENTIAL=<password>
+   ```
+3. The service restarts; the next call uses it. Nothing to change on the laptops or phones.
+
+(`ICE_SERVERS` can replace the whole list as JSON, for a provider that gives you one.)
+
 ## Later
 
 - **Handing it to Dr. Waleed:** Railway can transfer a project to another user. Add him as a member of the project, then click the three dots next to his name → **Transfer Ownership**. Both accounts need an active Hobby or Pro plan.

@@ -1,7 +1,7 @@
 // Electron main process — Animal Care Clinic desktop app (Windows and macOS, same code).
 // Owns the disk: the SQLite database file, daily backups, file save/open dialogs.
 // The renderer (React) never touches Node; it talks to this file through electron/preload.cjs.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification, session, systemPreferences } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -193,6 +193,7 @@ function createWindow() {
       hideToTray(win);
     }
   });
+  win.on('focus', () => win.flashFrame(false));
 
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   return win;
@@ -223,6 +224,35 @@ ipcMain.handle('db:backupNow', (_e, label) => {
 
 ipcMain.handle('app:showWindow', () => showMain());
 ipcMain.handle('app:isForeground', () => !!mainWin && mainWin.isVisible() && !mainWin.isMinimized() && mainWin.isFocused());
+// ---- chat and voice calls (Phase 7)
+// Microphone: macOS asks the person once (Info.plist NSMicrophoneUsageDescription); Windows can block it for all
+// desktop apps in Settings → Privacy → Microphone, which we report so the app can say where to turn it on.
+ipcMain.handle('media:mic', async () => {
+  if (process.platform === 'darwin') {
+    const st = systemPreferences.getMediaAccessStatus('microphone');
+    if (st === 'granted') return 'granted';
+    if (st === 'not-determined') return (await systemPreferences.askForMediaAccess('microphone')) ? 'granted' : 'denied';
+    return 'denied';
+  }
+  if (process.platform === 'win32') return systemPreferences.getMediaAccessStatus('microphone') === 'denied' ? 'denied' : 'granted';
+  return 'granted';
+});
+// A message or a call while the window isn't in front: flash the taskbar button (Windows) or bounce the Dock icon
+// (macOS). A call also brings the window up from the tray, without taking the keyboard from what the person is typing.
+ipcMain.handle('app:attention', (_e, kind) => {
+  if (!mainWin || (mainWin.isVisible() && mainWin.isFocused())) return;
+  if (kind === 'call') {
+    if (mainWin.isMinimized()) mainWin.restore();
+    if (!mainWin.isVisible()) mainWin.showInactive();
+  }
+  if (isMac) app.dock?.bounce(kind === 'call' ? 'critical' : 'informational');
+  else mainWin.flashFrame(true);
+});
+// Unread chat messages on the Dock icon (macOS); Windows shows the flashing taskbar button instead.
+ipcMain.handle('app:badge', (_e, n) => {
+  if (isMac) app.setBadgeCount(Math.max(0, Number(n) || 0));
+});
+
 ipcMain.handle('app:getBackground', () => background);
 ipcMain.handle('app:loginItemStatus', () => loginItemStatus());
 ipcMain.handle('app:openLoginItemsSettings', () => {

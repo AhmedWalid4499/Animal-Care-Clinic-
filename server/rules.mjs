@@ -24,11 +24,15 @@ function assistantIntake(change, before, userId) {
   if (!before) return cols.stage === 'WAITING' && cols.intake_by === userId && VET_ONLY_VISIT_COLS.every((c) => cols[c] == null);
   return before.stage === 'WAITING' && Object.keys(cols).every((c) => INTAKE_EDIT_COLS.has(c));
 }
-// Everyone may change these on their own user row: the bell's on/off switches, and their own password.
 const FOUND_COLS = new Set(['status', 'handled_by', 'handled_at', 'updated_at']);
 const PACKAGE_DESK_COLS = new Set(['notes', 'updated_at']);
 const USE_COLS = new Set(['status', 'note', 'updated_at']);
-const OWN_USER_COLS = new Set(['notify_off', 'password_hash', 'must_change_password', 'updated_at']);
+// Everyone may change these on their own user row: the bell's on/off switches, their own password, and their own
+// profile card (Phase 7: job title, phone, photo, availability, status note).
+const OWN_USER_COLS = new Set([
+  'notify_off', 'password_hash', 'must_change_password', 'updated_at',
+  'job_title', 'phone', 'photo_url', 'availability', 'status_note',
+]);
 
 // Consent forms (schema v26). A form signed so far has no status: it was signed on screen.
 const CONSENT_PROGRESS_COLS = new Set(['status', 'method', 'on_page', 'pdf_id', 'signed_file_id', 'signed_at', 'signer_name', 'reviewed_by', 'updated_at']);

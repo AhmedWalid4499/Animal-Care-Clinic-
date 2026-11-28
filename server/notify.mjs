@@ -282,15 +282,38 @@ export async function setupPush(pool) {
 
 /** Send each notification to its user's browsers/phones. Dead subscriptions are removed. */
 export async function sendPush(pool, notifications) {
-  for (const n of notifications) {
-    const subs = (await pool.query('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1', [n.user_id])).rows;
-    for (const s of subs) {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(pushText(n)), { TTL: 24 * 3600 });
-      } catch (e) {
-        if (e.statusCode === 404 || e.statusCode === 410) await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [s.endpoint]);
-        else console.warn('push failed', e.statusCode ?? e.message);
-      }
+  for (const n of notifications) await pushTo(pool, n.user_id, pushText(n));
+}
+
+/** One push message ({title, body, url, tag, id}) to every browser/phone of one person. */
+export async function pushTo(pool, userId, payload, ttl = 24 * 3600) {
+  const subs = (await pool.query('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1', [userId])).rows;
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: ttl });
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [s.endpoint]);
+      else console.warn('push failed', e.statusCode ?? e.message);
     }
   }
+}
+
+// ---------------------------------------------------------------- chat push text (Phase 7)
+const CHAT_T = {
+  en: { photo: '📷 Photo', file: '📎 {name}', group: 'Group chat', clinic: 'Whole clinic', calling: '📞 {by} is calling you', missed: 'Missed call from {by}', callTitle: 'Call' },
+  ar: { photo: '📷 صورة', file: '📎 {name}', group: 'محادثة جماعية', clinic: 'العيادة كلها', calling: '📞 {by} يتصل بك', missed: 'مكالمة فائتة من {by}', callTitle: 'مكالمة' },
+};
+const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+
+/** A chat message as a phone notification, in the reader's language. */
+export function chatPushText({ locale, sender, conversation, message }) {
+  const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
+  const where = conversation.kind === 'direct' ? null : conversation.kind === 'clinic' ? L.clinic : conversation.title || L.group;
+  const isImage = message.file && /^image\//.test(message.file.mime ?? '');
+  const body = message.body ? String(message.body).slice(0, 180) : message.file ? (isImage ? L.photo : fill(L.file, { name: message.file.name })) : '';
+  return { title: where ? `${sender} · ${where}` : sender, body, url: `/#/chat/${conversation.id}`, tag: `chat-${conversation.id}`, renotify: true, id: message.id };
+}
+export function callPushText({ locale, caller, callId, conversationId, missed }) {
+  const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
+  return { title: L.callTitle, body: fill(missed ? L.missed : L.calling, { by: caller }), url: conversationId ? `/#/chat/${conversationId}` : '/#/chat', tag: `call-${callId}`, renotify: true, id: callId };
 }

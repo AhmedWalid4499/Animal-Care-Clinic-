@@ -118,7 +118,8 @@ Object.assign(process.env, {
 });
 let server = null;
 function startServer(extraEnv = {}, entry = 'server/index.mjs') {
-  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // ICE_SERVERS=[]: the two test laptops reach each other directly, so calls need no STUN server on the internet.
+  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ICE_SERVERS: '[]', ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   server.stderr.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   return until(async () => (await fetch(`${SERVER}/health`)).ok, 15_000);
@@ -143,7 +144,8 @@ async function launch(name, { demo }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `clinic-sync-${name}-`));
   const app = await electron.launch({
     executablePath: require('electron'),
-    args: ['.', '--no-sandbox'],
+    // A fake microphone (a test tone) so the voice-call checks (Phase 7) work on a machine without one.
+    args: ['.', '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     env: { ...process.env, SEED_DEMO: demo ? '1' : '0', CLINIC_DATA_DIR: dataDir, CLINIC_EXPORT_DIR: dataDir },
   });
   const win = await app.firstWindow();
@@ -1404,6 +1406,206 @@ await step('phase5: sign out a device', async () => {
     `laptop B back at sign-in after ${ms} ms with "${msg}"; signed in again with the password: ${again === 'in'}`);
 });
 
+// ---------------------------------------------------------------- Phase 7: chat, people cards, voice calls
+// Laptop A: the Admin. Laptop B: the Doctor ("Dr. Assistant"). Reception has no app open (phone only).
+const userId = async (email) => (await pool.query("SELECT id FROM rows WHERE tbl = 'users' AND lower(data->>'email') = lower($1)", [email])).rows[0]?.id;
+const chatCount = async () => Number((await pool.query('SELECT COUNT(*) n FROM chat_messages')).rows[0].n);
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+let dmId = null;
+let chatMessagesBeforeBackup = 0;
+
+await step('phase7: profile card', async () => {
+  const adminId = await userId(ADMIN.email);
+  await go(A, '#/people');
+  await A.win.locator('.pagehead .btn', { hasText: /بطاقتي|My card/ }).click();
+  const dlg = A.win.locator('.dialog');
+  await dlg.locator('input[type=text]').first().fill('Veterinarian');
+  await dlg.locator('input[name=status-note]').fill('Back at 3 pm');
+  await dlg.locator('footer .btn.primary').click();
+  await go(B, '#/people');
+  const tile = B.win.locator(`.person-tile[data-user="${adminId}"]`);
+  const r = await until(async () => /Veterinarian/.test(await tile.innerText()) && /Back at 3 pm/.test(await tile.innerText()), 10_000, 200);
+  const dot = await until(async () => (await tile.locator('.pdot.st-available').count()) === 1, 10_000, 200);
+  await B.win.screenshot({ path: path.join(out, 'B-people.png') });
+  // Someone else's card is not theirs to change: the server refuses it.
+  const hack = (await api('/api/sync/push', { changes: [{ tbl: 'users', id: adminId, op: 'upsert', at: nowIso(), cols: { job_title: 'Intern', updated_at: nowIso() } }] }, tokens.doctor)).body;
+  check('people-card', 'People have their own card (photo, job title, status message, live status); it reaches the other laptops, and only its owner (or the Admin) can change it',
+    !!r.v && !!dot.v && hack.rejected?.length === 1,
+    `Admin's card on laptop B after ${r.ms} ms: "${(await tile.innerText()).replace(/\s+/g, ' ').trim()}", shown as Available: ${!!dot.v}; the Doctor changing the Admin's card → ${hack.rejected?.[0]?.reason ?? 'accepted'}`);
+});
+
+await step('phase7: chat message, seen, typing', async () => {
+  const doctorUid = await userId('doctor@test.local');
+  await go(B, '#/chat');
+  await go(A, '#/people');
+  await A.win.locator(`.person-tile[data-user="${doctorUid}"] .pt-actions .btn`).first().click(); // Chat
+  await A.win.waitForSelector('.composer textarea');
+  dmId = await A.win.evaluate(() => location.hash.split('/').pop());
+  await A.win.locator('.composer textarea').fill('Hello from laptop A');
+  const t0 = Date.now();
+  await A.win.keyboard.press('Enter');
+  const onB = await until(async () => /Hello from laptop A/.test(await B.win.locator('.chat-item.unread').first().innerText({ timeout: 200 })), 10_000, 50);
+  const badge = Number((await B.win.locator('.nav a[href="#/chat"] .nav-count').innerText({ timeout: 500 }).catch(() => '0')) || 0);
+  const sentTick = await A.win.locator('.msg.mine .rcpt').last().getAttribute('class');
+  await B.win.locator('.chat-item.unread').first().click();
+  await B.win.waitForSelector('.msg.theirs .msg-text');
+  const t1 = Date.now();
+  const seen = await until(async () => (await A.win.locator('.msg.mine .rcpt.seen').count()) > 0, 10_000, 50);
+  const seenText = (await A.win.locator('.msg-seen').last().innerText()).trim();
+  const time = (await B.win.locator('.msg.theirs .msg-head time').first().innerText()).trim();
+  // B starts typing: A sees it; then B's reply arrives while A has the chat open.
+  await B.win.locator('.composer textarea').pressSequentially('Hi', { delay: 30 });
+  const typingSeen = await until(async () => (await A.win.locator('.typing-line').innerText()).trim().length > 0, 5000, 50);
+  await B.win.locator('.composer textarea').pressSequentially(' A, got it', { delay: 10 });
+  const t2 = Date.now();
+  await B.win.keyboard.press('Enter');
+  const reply = await until(async () => (await A.win.locator('.msg.theirs .msg-text', { hasText: 'Hi A, got it' }).count()) === 1, 10_000, 30);
+  const replyMs = Date.now() - t2;
+  await A.win.screenshot({ path: path.join(out, 'A-chat.png') });
+  check('chat-live', 'A chat message reaches the other laptop at once, with an unread count and a timestamp',
+    !!onB.v && onB.ms < 1500 && badge >= 1 && /\d/.test(time) && !!reply.v && replyMs < 1500,
+    `A → B in ${onB.ms} ms (unread badge on B: ${badge}, time shown: ${time}); B's reply on A's open chat in ${replyMs} ms`);
+  check('chat-seen', 'Seen stamps: the sender sees "Sent", then "Seen" when the other person opens the chat; typing shows live',
+    /rcpt/.test(sentTick ?? '') && !!seen.v && seen.ms < 2000 && !!typingSeen.v,
+    `before B opened it: ${/seen/.test(sentTick ?? '') ? 'already seen (wrong)' : 'Sent ✓'}; "${seenText}" on A ${seen.ms} ms after B's chat was open (${Date.now() - t1} ms incl. the checks below); "is typing…" on A: ${!!typingSeen.v} (${typingSeen.ms} ms)`);
+});
+
+await step('phase7: photo and file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-chat-'));
+  const photo = path.join(dir, 'luna-wound.png');
+  fs.copyFileSync('build/icon.png', photo);
+  const pdfBytes = Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(200 * 1024)]);
+  const pdf = path.join(dir, 'lab-result.pdf');
+  fs.writeFileSync(pdf, pdfBytes);
+  for (const file of [photo, pdf]) {
+    await B.app.evaluate(({ dialog }, p) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+    }, file);
+    await B.win.locator('.composer .attach').click();
+    await sleep(300);
+  }
+  const img = await until(async () => A.win.locator('.msg.theirs .chat-img img').last().evaluate((el) => el.complete && el.naturalWidth > 0), 15_000, 200);
+  const chip = await until(async () => (await A.win.locator('.msg.theirs .file-chip', { hasText: 'lab-result.pdf' }).count()) === 1, 15_000, 200);
+  await A.app.evaluate(({ shell }) => {
+    globalThis.__opened = null;
+    shell.openPath = async (p) => {
+      globalThis.__opened = p;
+      return '';
+    };
+  });
+  await A.win.locator('.msg.theirs .file-chip', { hasText: 'lab-result.pdf' }).locator('.btn').first().click();
+  const opened = await until(async () => A.app.evaluate(() => globalThis.__opened), 10_000, 200);
+  const same = opened.v ? sha256(fs.readFileSync(opened.v)) === sha256(pdfBytes) : false;
+  await A.win.screenshot({ path: path.join(out, 'A-chat-files.png') });
+  // Reception is not in this chat: the server won't show her the messages or the files.
+  const desk = (await api('/api/login', { email: 'desk@test.local', password: deskTemp, deviceId: 'test-desk-chat' })).body.token;
+  tokens.desk = desk;
+  const fileId = (await pool.query("SELECT id FROM chat_files WHERE name = 'lab-result.pdf'")).rows[0]?.id;
+  const deskRead = (await api(`/api/chat/conversations/${dmId}/messages`, null, desk)).status;
+  const deskFile = (await fetch(`${SERVER}/api/chat/files/${fileId}`, { headers: { Authorization: `Bearer ${desk}` } })).status;
+  const adminFile = await fetch(`${SERVER}/api/chat/files/${fileId}`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
+  check('chat-files', 'Photos and files can be sent in a chat: the photo shows inline, the file opens with the same bytes',
+    !!img.v && !!chip.v && same && adminFile.ok,
+    `photo shown on laptop A: ${!!img.v} (${img.ms} ms); 200 KB PDF listed: ${!!chip.v}, opened on A with the same bytes: ${same}`);
+  check('chat-private', 'A 1:1 chat is private: someone else at the clinic can read neither its messages nor its files',
+    deskRead === 404 && deskFile === 404,
+    `Reception asking for the Admin–Doctor chat → ${deskRead}; for its PDF → ${deskFile}`);
+});
+
+await step('phase7: group chat and phone push', async () => {
+  const doctorUid = await userId('doctor@test.local');
+  const deskUid = await userId('desk@test.local');
+  // Reception's phone (the app closed): a Web Push subscription, as in Phase 3.
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  await api('/api/push/subscribe', { subscription: { endpoint: `https://127.0.0.1:${PUSH_PORT}/deskphone/desk`, keys: { p256dh: ecdh.getPublicKey('base64url'), auth: crypto.randomBytes(16).toString('base64url') } } }, tokens.desk);
+  const g = await api('/api/chat/conversations', { kind: 'group', title: 'Front desk', user_ids: [doctorUid, deskUid] }, tokens.admin);
+  const onB = await until(async () => (await B.win.locator('.chat-item', { hasText: 'Front desk' }).count()) === 1, 10_000, 100);
+  const before = pushed.filter((p) => p.path.startsWith('/deskphone/')).length;
+  await api(`/api/chat/conversations/${g.body.conversation.id}/messages`, { id: crypto.randomUUID(), body: 'Luna’s owner is here' }, tokens.admin);
+  const push = await until(async () => pushed.filter((p) => p.path.startsWith('/deskphone/')).length > before, 10_000, 100);
+  const list = (await api('/api/chat/conversations', null, tokens.desk)).body.conversations ?? [];
+  const deskSees = list.find((c) => c.id === g.body.conversation.id);
+  check('chat-group', 'Group chats: the group appears for its members at once; a member with the app closed gets a phone notification',
+    g.status === 200 && !!onB.v && !!push.v && deskSees?.unread >= 1,
+    `"Front desk" (3 people) on laptop B after ${onB.ms} ms; push to Reception's phone: ${!!push.v} (${push.ms} ms); unread for Reception: ${deskSees?.unread}`);
+});
+
+await step('phase7: voice call', async () => {
+  // Watch the call's connection from the test (the app makes its RTCPeerConnection when the call starts).
+  for (const d of [A, B]) {
+    await d.win.evaluate(() => {
+      if (window.__pcs) return;
+      const Orig = window.RTCPeerConnection;
+      window.__pcs = [];
+      window.RTCPeerConnection = class extends Orig {
+        constructor(...a) {
+          super(...a);
+          window.__pcs.push(this);
+        }
+      };
+    });
+  }
+  await go(A, `#/chat/${dmId}`);
+  await go(B, `#/chat/${dmId}`);
+  const callsBefore = await B.win.locator('.event-line.call').count();
+  const t0 = Date.now();
+  await A.win.locator('.conv-call').click();
+  const ring = await until(async () => (await B.win.locator('.call-panel.phase-incoming').count()) === 1, 10_000, 50);
+  await B.win.screenshot({ path: path.join(out, 'B-incoming-call.png') });
+  await B.win.locator('.call-panel .call-btn.ok').click();
+  const live = await until(async () => (await A.win.locator('.call-panel.phase-active').count()) === 1 && (await B.win.locator('.call-panel.phase-active').count()) === 1, 15_000, 100);
+  await sleep(2500);
+  const audio = async (d) => d.win.evaluate(async () => {
+    const pc = window.__pcs[window.__pcs.length - 1];
+    if (!pc) return 0;
+    let bytes = 0;
+    (await pc.getStats()).forEach((r) => {
+      if (r.type === 'inbound-rtp' && r.kind === 'audio') bytes += r.bytesReceived ?? 0;
+    });
+    return bytes;
+  });
+  const [aBytes, bBytes] = [await audio(A), await audio(B)];
+  const timer = (await A.win.locator('.call-panel .call-label').innerText()).trim();
+  await A.win.screenshot({ path: path.join(out, 'A-in-call.png') });
+  await B.win.locator('.call-panel .call-btn').first().click(); // mute
+  const muted = (await B.win.locator('.call-panel .call-btn.on').count()) === 1;
+  await A.win.locator('.call-panel .call-btn.bad').click(); // hang up
+  const ended = await until(async () => (await B.win.locator('.call-panel.phase-active').count()) === 0, 5000, 100);
+  const logged = await until(async () => (await B.win.locator('.event-line.call').count()) > callsBefore, 5000, 100);
+  const line = logged.v ? (await B.win.locator('.event-line.call').last().innerText()).trim() : '';
+  check('call', 'Voice calls: one laptop calls, the other rings and answers, audio flows both ways, mute and hang up work, and the call is logged in the chat',
+    !!ring.v && !!live.v && aBytes > 1000 && bBytes > 1000 && muted && !!ended.v && !!logged.v,
+    `B rang ${ring.ms} ms after A pressed Call; connected ${live.ms} ms after answering; audio received A ${aBytes} B ${bBytes} bytes in 2.5 s; A's timer "${timer}"; mute: ${muted}; B's call ended when A hung up: ${!!ended.v}; chat line: "${line.replace(/\s+/g, ' ')}" (${Date.now() - t0} ms in all)`);
+});
+
+await step('phase7: declined and missed calls', async () => {
+  await sleep(3500); // the last call's "Call ended" card goes away
+  const before = await chatCount();
+  await A.win.locator('.conv-call').click();
+  await until(async () => (await B.win.locator('.call-panel.phase-incoming').count()) === 1, 10_000, 50);
+  await B.win.locator('.call-panel .call-btn.bad').click(); // decline
+  const declined = await until(async () => (await A.win.locator('.call-panel.phase-ended').count()) === 1, 5000, 50);
+  const declinedText = declined.v ? (await A.win.locator('.call-panel .call-label').innerText()).trim() : '';
+  // Reception isn't signed in anywhere: the call can't ring, and shows as a missed call in her chat.
+  await sleep(3500);
+  const deskUid = await userId('desk@test.local');
+  await go(A, '#/people');
+  await A.win.locator(`.person-tile[data-user="${deskUid}"] .pt-actions .btn`).nth(1).click(); // Call
+  const unavailable = await until(async () => (await A.win.locator('.call-panel.phase-ended').count()) === 1, 10_000, 50);
+  const unavailableText = unavailable.v ? (await A.win.locator('.call-panel .call-label').innerText()).trim() : '';
+  const r = await until(async () => {
+    const rows = (await pool.query("SELECT body FROM chat_messages WHERE kind = 'call' ORDER BY seq DESC LIMIT 2")).rows.map((x) => JSON.parse(x.body).status);
+    return rows.length === 2 && rows[0] === 'missed' && rows[1] === 'declined' && rows;
+  }, 5000, 100);
+  const deskList = (await api('/api/chat/conversations', null, tokens.desk)).body.conversations ?? [];
+  const missedForDesk = deskList.some((c) => c.kind === 'direct' && c.last_message?.kind === 'call' && c.unread >= 1);
+  check('call-missed', 'A declined call tells the caller; a call to someone not signed in shows as a missed call in their chat',
+    !!declined.v && !!unavailable.v && !!r.v && missedForDesk && (await chatCount()) === before + 2,
+    `A was told: "${declinedText}", then "${unavailableText}"; recorded: ${JSON.stringify(r.v)}; Reception has an unread missed call: ${missedForDesk}`);
+  chatMessagesBeforeBackup = await chatCount();
+});
+
 // ---------------------------------------------------------------- Phase 2: offline robustness
 const tomorrow = (() => {
   const d = new Date(Date.now() + 86400_000);
@@ -1867,6 +2069,18 @@ await step('phase4: restore', async () => {
     `database and volume replaced by empty ones; server rebuilt from the bucket with ${restored} records (backup had ${backupRows}; ${before} before the disaster) in ${Math.round((Date.now() - t0) / 1000)} s; the owner added after the backup came back from laptop A: ${!!back.v}; the X-ray restored from the bucket: ${!!file.v}; laptops identical again: ${!!same.v}; Admin sign-in → ${login}; laptops still signed in: ${stillSignedIn}/2`);
 });
 
+await step('phase7: chat restored', async () => {
+  // The restore above rebuilt the server from the backup: the chat (and its files) came back too.
+  const n = await chatCount();
+  const file = (await pool.query("SELECT id FROM chat_files WHERE name = 'lab-result.pdf'")).rows[0];
+  const token = (await api('/api/login', { ...ADMIN, deviceId: 'chat-restore' })).body.token;
+  // The files come back from the bucket in the background, a few seconds after the server starts.
+  const fileBack = await until(async () => (await fetch(`${SERVER}/api/chat/files/${file?.id}`, { headers: { Authorization: `Bearer ${token}` } })).ok, 15_000, 500);
+  check('chat-restore', 'The chat is in the nightly backup: after a restore every message and chat file is back',
+    n === chatMessagesBeforeBackup && n > 0 && !!file && !!fileBack.v,
+    `chat messages after the restore: ${n} (before the disaster: ${chatMessagesBeforeBackup}); the chat PDF downloads again: ${!!fileBack.v} (${fileBack.ms} ms)`);
+});
+
 await step('phase4: phone install', async () => {
   // Chrome's own installability check (what Android uses before offering "Install app").
   const { chromium } = require('playwright');
@@ -2121,6 +2335,6 @@ await pool.end();
 
 const failed = results.filter((r) => !r.pass);
 fs.writeFileSync(path.join(out, 'sync-test.json'), JSON.stringify(results, null, 2));
-fs.writeFileSync(path.join(out, 'SYNC-TEST.md'), ['# Cloud sync end-to-end test (Phases 1–6)', '', `Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by \`scripts/sync-test.mjs\`: local Postgres 16, the clinic server, two desktop apps, a fake push service for a phone, and a Chromebook. ${results.length - failed.length}/${results.length} passed.`, '', '| Check | Result | Evidence |', '|---|---|---|', ...results.map((r) => `| ${r.criterion} | ${r.pass ? 'Pass' : '**Fail**'} | ${String(r.evidence).replace(/\|/g, '\\|')} |`), ''].join('\n'));
+fs.writeFileSync(path.join(out, 'SYNC-TEST.md'), ['# Cloud sync end-to-end test (Phases 1–6)', '', `Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by \`scripts/sync-test.mjs\`: local Postgres 16, the clinic server, two desktop apps, a fake push service for a phone, a Chromebook; plus the staff chat and voice calls. ${results.length - failed.length}/${results.length} passed.`, '', '| Check | Result | Evidence |', '|---|---|---|', ...results.map((r) => `| ${r.criterion} | ${r.pass ? 'Pass' : '**Fail**'} | ${String(r.evidence).replace(/\|/g, '\\|')} |`), ''].join('\n'));
 console.log(`\n${results.length - failed.length}/${results.length} passed → ${out}`);
 process.exitCode = failed.length ? 1 : 0;

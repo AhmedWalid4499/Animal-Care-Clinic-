@@ -40,6 +40,9 @@ interface DesktopBridge {
   savePdf(name: string, pageSize: 'A4' | 'A5'): Promise<string | null>;
   pdf(pageSize: 'A4' | 'A5'): Promise<Uint8Array | null>;
   probe(url: string): Promise<ServerProbe>;
+  micAccess(): Promise<'granted' | 'denied'>;
+  attention(kind: 'call' | 'message'): Promise<void>;
+  setBadge(n: number): Promise<void>;
   updateGet(): Promise<UpdateState>;
   updateCheck(): Promise<UpdateState>;
   updateInstall(): Promise<boolean>;
@@ -256,6 +259,18 @@ export const platform = {
     if (!desktop?.pdf) return null;
     const b = await desktop.pdf(pageSize);
     return b ? new Uint8Array(b) : null;
+  },
+  /** Before a call: may the app use the microphone? (macOS asks the person the first time.) */
+  async micAccess(): Promise<'granted' | 'denied'> {
+    return desktop ? desktop.micAccess() : 'granted';
+  },
+  /** A chat message or a call while the window isn't in front: flash the taskbar / bounce the Dock. */
+  attention(kind: 'call' | 'message') {
+    if (desktop) void desktop.attention(kind);
+  },
+  /** Unread chat messages on the app icon (macOS Dock). */
+  setBadge(n: number) {
+    if (desktop) void desktop.setBadge(n);
   },
 };
 

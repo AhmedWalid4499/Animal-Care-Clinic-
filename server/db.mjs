@@ -81,6 +81,59 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at timestamptz NOT NULL DEFAULT now(),
   last_seen timestamptz NOT NULL DEFAULT now()
 );
+
+-- Chat (Phase 7, docs/CLOUD-PLAN.md). Kept on the server only, not in the devices' clinic records: a private chat
+-- reaches the people in it and nobody else's laptop. Ordered by chat_seq; "seen" = a member's last_read_seq.
+CREATE TABLE IF NOT EXISTS chat_conversations (
+  id uuid PRIMARY KEY,
+  clinic_id uuid NOT NULL REFERENCES clinics(id),
+  kind text NOT NULL CHECK (kind IN ('direct', 'group', 'clinic')),
+  title text,
+  direct_key text,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seq bigint NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chat_direct_pair ON chat_conversations (clinic_id, direct_key) WHERE direct_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS chat_clinic_channel ON chat_conversations (clinic_id) WHERE kind = 'clinic';
+CREATE TABLE IF NOT EXISTS chat_members (
+  conversation_id uuid NOT NULL REFERENCES chat_conversations(id),
+  user_id text NOT NULL,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  left_at timestamptz,
+  last_read_seq bigint NOT NULL DEFAULT 0,
+  last_read_at timestamptz,
+  PRIMARY KEY (conversation_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS chat_members_user ON chat_members (user_id);
+CREATE SEQUENCE IF NOT EXISTS chat_seq;
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id uuid PRIMARY KEY,
+  clinic_id uuid NOT NULL REFERENCES clinics(id),
+  conversation_id uuid NOT NULL REFERENCES chat_conversations(id),
+  seq bigint NOT NULL DEFAULT nextval('chat_seq'),
+  sender_id text NOT NULL,
+  kind text NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'file', 'call', 'system')),
+  body text,
+  file jsonb,
+  reactions jsonb NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  edited_at timestamptz,
+  deleted_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS chat_messages_conv ON chat_messages (conversation_id, seq DESC);
+-- A photo or file sent in a chat: its bytes are on the volume like X-rays (files table + FILES_DIR), so the nightly
+-- backup copies them off-site; who may open it is decided by the conversation.
+CREATE TABLE IF NOT EXISTS chat_files (
+  id uuid PRIMARY KEY,
+  clinic_id uuid NOT NULL REFERENCES clinics(id),
+  conversation_id uuid NOT NULL REFERENCES chat_conversations(id),
+  uploaded_by text NOT NULL,
+  name text NOT NULL,
+  mime text,
+  size integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 export function createPool(url) {
