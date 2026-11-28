@@ -1,4 +1,4 @@
-// Voice calls between clinic staff (Phase 6, docs/CLOUD-PLAN.md). The audio goes straight between the two devices
+// Voice calls between clinic staff (Phase 7, docs/CLOUD-PLAN.md). The audio goes straight between the two devices
 // (WebRTC, encrypted end to end by the browser engine); the clinic server only passes the set-up messages along the
 // live connection (server/calls.mjs). One call at a time per person; every call leaves a line in the 1:1 chat.
 import { useSyncExternalStore } from 'react';

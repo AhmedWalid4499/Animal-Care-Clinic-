@@ -1,4 +1,4 @@
-// The parts of chat and calls that are on every screen (Phase 6): the call panel (ringing, in a call, mute, hang up),
+// The parts of chat and calls that are on every screen (Phase 7): the call panel (ringing, in a call, mute, hang up),
 // and the announcer for new messages and incoming calls: a toast and a sound in the app, a system notification and
 // a flashing taskbar / bouncing Dock icon on the desktop when the window isn't in front. Do not disturb = silent.
 import { useEffect, useMemo, useState } from 'react';

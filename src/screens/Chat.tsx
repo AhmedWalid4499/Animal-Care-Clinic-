@@ -1,4 +1,4 @@
-// Chat (Phase 6, Teams style): the list of chats on one side, the open chat on the other (one at a time on a phone).
+// Chat (Phase 7, Teams style): the list of chats on one side, the open chat on the other (one at a time on a phone).
 // 1:1 chats, group chats and the whole-clinic channel; photos and files; "Sent" / "Seen" on your messages; typing;
 // edits, deletes and reactions; a voice call from any 1:1 chat. The chat lives on the clinic server (src/chat/store.ts).
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';

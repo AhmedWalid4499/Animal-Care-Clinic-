@@ -1,4 +1,4 @@
-// Voice calls (Phase 6, docs/CLOUD-PLAN.md). The audio goes straight between the two devices (WebRTC); the server
+// Voice calls (Phase 7, docs/CLOUD-PLAN.md). The audio goes straight between the two devices (WebRTC); the server
 // only passes the call set-up messages along the live connection (/api/live) and keeps track of who is in a call:
 //   caller: invite (offer) → callee's devices ring → one of them: accept (answer) → the others stop ringing
 //   either side: ice (network candidates) · decline · cancel (before answer) · end

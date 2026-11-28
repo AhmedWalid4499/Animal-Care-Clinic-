@@ -48,7 +48,7 @@ export async function dump(pool) {
     sessions: await q('SELECT token_hash, clinic_id, user_id, device_id, device_name, created_at, last_seen FROM sessions'),
     server_meta: await q("SELECT key, value FROM server_meta WHERE key LIKE 'vapid_%' OR key = 'admin_reset_used'"),
     seq: Number((await q('SELECT last_value FROM change_seq'))[0].last_value),
-    // Chat (Phase 6). Its photos and files are in `files` above, so they go off-site like X-rays.
+    // Chat (Phase 7). Its photos and files are in `files` above, so they go off-site like X-rays.
     chat: {
       conversations: await q('SELECT * FROM chat_conversations ORDER BY created_at'),
       members: await q('SELECT * FROM chat_members'),
@@ -174,7 +174,7 @@ export async function restore(pool, from) {
     for (const f of data.files) await c.query('INSERT INTO files (clinic_id, id, size, sha256, created_at, backed_up_at) VALUES ($1,$2,$3,$4,$5, now())', [f.clinic_id, f.id, f.size, f.sha256, f.created_at]);
     for (const x of data.sessions ?? []) await c.query('INSERT INTO sessions (token_hash, clinic_id, user_id, device_id, device_name, created_at, last_seen) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING', [x.token_hash, x.clinic_id, x.user_id, x.device_id, x.device_name, x.created_at, x.last_seen]);
     for (const m of data.server_meta) await c.query('INSERT INTO server_meta (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [m.key, m.value]);
-    if (data.chat) await restoreChat(c, data.chat); // backups made before Phase 6 have no chat
+    if (data.chat) await restoreChat(c, data.chat); // backups made before Phase 7 have no chat
     // A new "epoch": devices notice the restore, send back what they have that is newer than the backup, then
     // download everything again (src/sync/engine.ts recoverAfterRestore).
     await c.query("INSERT INTO server_meta (key, value) VALUES ('epoch', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [crypto.randomUUID()]);

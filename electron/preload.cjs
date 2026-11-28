@@ -17,8 +17,13 @@ contextBridge.exposeInMainWorld('clinicDesktop', {
   isForeground: () => ipcRenderer.invoke('app:isForeground'),
   getBackground: () => ipcRenderer.invoke('app:getBackground'),
   setBackground: (on) => ipcRenderer.invoke('app:setBackground', !!on),
+  loginItemStatus: () => ipcRenderer.invoke('app:loginItemStatus'),
+  openLoginItemsSettings: () => ipcRenderer.invoke('app:openLoginItemsSettings'),
   print: () => ipcRenderer.invoke('app:print'),
-  // Chat and voice calls (Phase 6)
+  savePdf: (name, pageSize) => ipcRenderer.invoke('pdf:save', { name: String(name), pageSize: pageSize === 'A4' ? 'A4' : 'A5' }),
+  pdf: (pageSize) => ipcRenderer.invoke('app:pdf', pageSize),
+  probe: (url) => ipcRenderer.invoke('app:probe', url),
+  // Chat and voice calls (Phase 7)
   micAccess: () => ipcRenderer.invoke('media:mic'),
   attention: (kind) => ipcRenderer.invoke('app:attention', kind === 'call' ? 'call' : 'message'),
   setBadge: (n) => ipcRenderer.invoke('app:badge', Number(n) || 0),

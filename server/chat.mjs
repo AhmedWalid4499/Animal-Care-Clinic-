@@ -1,4 +1,4 @@
-// Clinic chat (Phase 6, docs/CLOUD-PLAN.md): 1:1 chats, group chats and the whole-clinic channel, with photos and
+// Clinic chat (Phase 7, docs/CLOUD-PLAN.md): 1:1 chats, group chats and the whole-clinic channel, with photos and
 // files, edits, reactions, and "seen" read receipts. Everything here is checked against the conversation's members:
 // a private chat is only ever sent to, or read by, the people in it.
 import crypto from 'node:crypto';
@@ -11,11 +11,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s) => typeof s === 'string' && UUID.test(s);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-/** The clinic's users as the chat needs them (names for push text, who is active, Do not disturb). */
+/** The clinic's users as the chat needs them (names for push text, who is active, Do not disturb). Lab accounts
+ * (the lab extranet, schema v24) are not clinic staff: never in the chat. */
 export async function clinicUsers(q, clinicId) {
   const r = await q.query(
     `SELECT id, data->>'name' AS name, COALESCE(data->>'locale', 'ar') AS locale, data->>'availability' AS availability,
-            COALESCE((data->>'is_active')::int, 0) AS active
+            CASE WHEN data->>'role' = 'LAB' THEN 0 ELSE COALESCE((data->>'is_active')::int, 0) END AS active
        FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted`,
     [clinicId],
   );

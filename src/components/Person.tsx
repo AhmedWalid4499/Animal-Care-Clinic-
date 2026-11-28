@@ -1,4 +1,4 @@
-// People at the clinic, Teams style (Phase 6): an avatar with a presence dot, the profile card (job title, status,
+// People at the clinic, Teams style (Phase 7): an avatar with a presence dot, the profile card (job title, status,
 // contact, Chat / Call), and editing your own card. Cards are user rows, so they sync like everything else; who is
 // online comes from the clinic server's live connection.
 import { useState } from 'react';

@@ -1,4 +1,4 @@
-// Chat on the device (Phase 6, docs/CLOUD-PLAN.md). The chat lives on the clinic server, not in this device's clinic
+// Chat on the device (Phase 7, docs/CLOUD-PLAN.md). The chat lives on the clinic server, not in this device's clinic
 // records: chats are loaded at sign-in, and every new message, edit, "seen", typing and presence change arrives
 // over the live connection the sync engine already keeps open. A message shows at once with "Sending…", goes out in
 // the background, and is sent again by itself when the connection comes back.

@@ -1,4 +1,4 @@
-// People (Phase 6): everyone at the clinic as Teams-style cards: photo, live status, job title, status message, and
+// People (Phase 7): everyone at the clinic as Teams-style cards: photo, live status, job title, status message, and
 // Chat / Call in one click. Your own card is edited from here or from your name in the sidebar.
 import { useState } from 'react';
 import { useApp, useQuery } from '../lib/app';
