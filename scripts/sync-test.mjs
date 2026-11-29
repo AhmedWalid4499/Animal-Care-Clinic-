@@ -119,7 +119,7 @@ Object.assign(process.env, {
 let server = null;
 function startServer(extraEnv = {}, entry = 'server/index.mjs') {
   // ICE_SERVERS=[]: the two test laptops reach each other directly, so calls need no STUN server on the internet.
-  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ICE_SERVERS: '[]', OWNER_CALLS_ANY_TIME: '1', ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, [entry], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_EXTRA_CA_CERTS: path.join(certDir, 'cert.pem'), FILES_DIR: filesDirNow, ICE_SERVERS: '[]', ...S3_ENV, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   server.stderr.on('data', (d) => fs.appendFileSync(path.join(out, 'server.log'), d));
   return until(async () => (await fetch(`${SERVER}/health`)).ok, 15_000);
@@ -1651,10 +1651,17 @@ await step('phase7: voice message', async () => {
 });
 
 await step('phase7: owners calling the clinic', async () => {
-  // Opening hours: the same as online booking (Sat–Wed 5–10 PM, Cairo time).
-  const { clinicOpenNow } = await import(path.resolve('server/booking.mjs'));
-  const hours = [['2026-11-28T16:00:00Z', true], ['2026-11-28T14:59:00Z', false], ['2026-11-28T20:00:00Z', false], ['2026-11-26T16:00:00Z', false]]
-    .every(([iso, want]) => clinicOpenNow(Date.parse(iso)) === want);
+  // Calls at any time (29 Nov 2026); OWNER_CALLS_HOURS_ONLY=1 limits them to the opening hours of online booking
+  // (Sat–Wed 5–10 PM, Cairo time).
+  const { clinicOpenNow, ownerCallsOpenNow } = await import(path.resolve('server/booking.mjs'));
+  const hoursOnly = process.env.OWNER_CALLS_HOURS_ONLY;
+  const times = [['2026-11-28T16:00:00Z', true], ['2026-11-28T14:59:00Z', false], ['2026-11-28T20:00:00Z', false], ['2026-11-26T16:00:00Z', false]];
+  delete process.env.OWNER_CALLS_HOURS_ONLY;
+  const anyTime = times.every(([iso]) => ownerCallsOpenNow(Date.parse(iso)));
+  process.env.OWNER_CALLS_HOURS_ONLY = '1';
+  const hours = anyTime && times.every(([iso, want]) => clinicOpenNow(Date.parse(iso)) === want && ownerCallsOpenNow(Date.parse(iso)) === want);
+  if (hoursOnly === undefined) delete process.env.OWNER_CALLS_HOURS_ONLY;
+  else process.env.OWNER_CALLS_HOURS_ONLY = hoursOnly;
   // The Admin ticks "Answers customer calls" for themself (Settings → Users).
   await go(A, '#/settings?tab=users');
   await A.win.locator('tr.link', { hasText: ADMIN.email }).click();
@@ -1694,9 +1701,9 @@ await step('phase7: owners calling the clinic', async () => {
     await page.screenshot({ path: path.join(out, 'owner-page-call.png') });
     await page.locator('.call-sheet .hangup').click();
     const ended = await until(async () => (await A.win.locator('.call-panel.phase-active').count()) === 0, 5000, 100);
-    check('owner-call', 'Owners can call the clinic from their page in opening hours: it rings the staff chosen to answer, shows who is calling, and audio flows',
+    check('owner-call', 'Owners can call the clinic from their page at any time (or only in opening hours if set): it rings the staff chosen to answer, shows who is calling, and audio flows',
       hours && !!ring.v && panel.includes(owner.data.full_name) && /Customer call|مكالمة عميل/.test(panel) && !!live.v && aBytes > 1000 && !!ended.v,
-      `opening hours checked (Sat 6 PM open; 4:59 PM, 10 PM and Thursday closed): ${hours}; Admin's laptop rang ${ring.ms} ms after the owner pressed Call (${Date.now() - t0} ms in all): "${panel.slice(0, 80)}"; connected: ${!!live.v}; audio from the owner: ${aBytes} bytes in 2.5 s; ended when the owner hung up: ${!!ended.v}`);
+      `any time by default, and with OWNER_CALLS_HOURS_ONLY=1 Sat 6 PM open, 4:59 PM, 10 PM and Thursday closed: ${hours}; Admin's laptop rang ${ring.ms} ms after the owner pressed Call (${Date.now() - t0} ms in all): "${panel.slice(0, 80)}"; connected: ${!!live.v}; audio from the owner: ${aBytes} bytes in 2.5 s; ended when the owner hung up: ${!!ended.v}`);
 
     // Nobody can take it (the only answerer declines): the owner is told, and the answerers get a missed-call notice.
     await sleep(3500);

@@ -1080,7 +1080,7 @@ footer.site b { color: var(--ink-2); }
   function clinicOpenNow() {
     const c = d && d.call;
     if (!c || !c.enabled) return false;
-    if (c.anyTime) return true; // the server's test switch (OWNER_CALLS_ANY_TIME)
+    if (c.anyTime) return true; // calls at any time (the default; OWNER_CALLS_HOURS_ONLY=1 on the server limits them)
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
     const get = (k) => (parts.find((p) => p.type === k) || {}).value;
     const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));

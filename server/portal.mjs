@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { pageHtml } from './portal-page.mjs';
 import { fileBytes, saveFile } from './files.mjs';
 import { clinicAddress, siteFor } from './clinic.mjs';
-import { HOURS, slotsFor, bookSlot, clinicOpenNow } from './booking.mjs';
+import { HOURS, slotsFor, bookSlot, ownerCallsOpenNow, ownerCallsHoursOnly } from './booking.mjs';
 import { consentSheet, docPageHtml, prescriptionSheet, requestSheet } from './doc-page.mjs';
 import { createConsentNotifications } from './notify.mjs';
 
@@ -141,7 +141,7 @@ export async function ownerPageData(pool, owner) {
       address: clinicAddress(settings.address), logo: imageOnly(settings.logo_url), locale: settings.locale_default === 'en' ? 'en' : 'ar',
     },
     // "Call the clinic" over the internet (28 Nov 2026): shown when the Admin chose who answers; open in opening hours only.
-    call: { enabled: await hasAnswerers(pool, cid), open: clinicOpenNow(), anyTime: process.env.OWNER_CALLS_ANY_TIME === '1', days: HOURS.days, from: HOURS.from, to: HOURS.to },
+    call: { enabled: await hasAnswerers(pool, cid), open: ownerCallsOpenNow(), anyTime: !ownerCallsHoursOnly(), days: HOURS.days, from: HOURS.from, to: HOURS.to },
     owner: { code: typeof owner.data.code === 'string' && /^AC-\d+$/.test(owner.data.code) ? owner.data.code : null, full_name: owner.data.full_name, phone: owner.data.phone, whatsapp: owner.data.whatsapp ?? null, email: owner.data.email ?? null, address: owner.data.address ?? null },
     pets: [...pets].sort((a, b) => status(a) - status(b) || byText('name')(a, b)).map((p) => {
       const w = weightOf(String(p.id));
