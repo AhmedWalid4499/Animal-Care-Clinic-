@@ -275,7 +275,9 @@ footer.site b { color: var(--ink-2); }
 @keyframes shimmer { to { background-position: -200% 0; } }
 /* "Call the clinic" over the internet (28 Nov 2026) */
 .hero .quick a.call-online { background: #fff; color: var(--accent-2); border-color: #fff; }
-.hero .quick .call-closed { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 4px; color: rgba(255,255,255,.85); font-size: 13px; }
+.hero .quick a.call-online.closed { background: rgba(255,255,255,.16); color: #fff; border-color: rgba(255,255,255,.35); }
+.hero .quick .call-text { display: inline-flex; flex-direction: column; line-height: 1.25; }
+.hero .quick .call-text small { font-size: 12px; font-weight: 400; opacity: .85; }
 #call-layer:empty { display: none; }
 .call-sheet { position: fixed; inset-inline: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 50; max-width: 440px; margin-inline: auto; background: var(--card); color: var(--ink); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.28); padding: 18px; }
 .call-sheet.live { background: var(--accent-2); color: #fff; }
@@ -1092,12 +1094,16 @@ footer.site b { color: var(--ink-2); }
     let run = c.days.length > 2;
     for (let i = 1; i < c.days.length; i++) if (c.days[i] !== (c.days[i - 1] + 1) % 7) run = false;
     const days = run ? day(c.days[0]) + '–' + day(c.days[c.days.length - 1]) : c.days.map(day).join(L() === 'ar' ? '، ' : ', ');
-    return t('callHours', { days: days, from: c.from, to: c.to });
+    // The time range is one left-to-right piece, or Arabic text reverses it (22:00–17:00).
+    return t('callHours', { days: days, time: '\u2066' + c.from + '–' + c.to + '\u2069' });
   }
   function callButton() {
     if (!d.call || !d.call.enabled) return null;
-    if (!clinicOpenNow()) return h('span', { class: 'call-closed' }, icon('phone'), hoursText());
-    return h('a', { href: '#', class: 'call-online', onclick: (e) => { e.preventDefault(); startCall(); } }, icon('phone'), t('callOnline'));
+    // Always a real button (closed: dimmed, with the hours under it); tapped while closed, the call screen says when
+    // the clinic answers and offers WhatsApp (startCall checks the hours before asking for the microphone).
+    const open = clinicOpenNow();
+    return h('a', { href: '#', class: 'call-online' + (open ? '' : ' closed'), onclick: (e) => { e.preventDefault(); startCall(); } },
+      icon('phone'), h('span', { class: 'call-text' }, h('span', null, t('callOnline')), open ? null : h('small', null, t('callWhen', { hours: hoursText() }))));
   }
   function playTone(on) {
     stopTone();
