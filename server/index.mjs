@@ -15,7 +15,7 @@ import { callPushText, chatPushText, ownerCallPushText, pushTo, sendPush, setupP
 import { backupStatus, dump, restore, runBackup, scheduleBackups } from './backup.mjs';
 import { MAX_FILE, fileBytes, readBody, saveFile, storageInfo, validFileId } from './files.mjs';
 import { findOwner, handleOwnerPage, ownerPagesChanged } from './portal.mjs';
-import { clinicOpenNow, publicBookingApi } from './booking.mjs';
+import { ownerCallsOpenNow, publicBookingApi } from './booking.mjs';
 import { handleTag } from './tags.mjs';
 import { handleClinicPage } from './clinic-page.mjs';
 import { handleLab } from './lab.mjs';
@@ -364,11 +364,11 @@ async function ownerCallSocket(req, socket, head, token) {
         return;
       }
       if (m?.type !== 'call') return;
-      // Opening hours are checked when the owner presses Call, not only when the page was opened.
-      if (m.action === 'invite' && !clinicOpenNow()) return sendTo(ws, { type: 'call', action: 'closed', callId: m.callId });
+      // Limited to opening hours (OWNER_CALLS_HOURS_ONLY): checked when the owner presses Call, not only when the page was opened.
+      if (m.action === 'invite' && !ownerCallsOpenNow()) return sendTo(ws, { type: 'call', action: 'closed', callId: m.callId });
       calls.handle(ws, m).catch((e) => console.warn('owner call', e.message));
     });
-    sendTo(ws, { type: 'hello', iceServers: iceServers(), open: clinicOpenNow() });
+    sendTo(ws, { type: 'hello', iceServers: iceServers(), open: ownerCallsOpenNow() });
   });
 }
 const ownerSockets = new Set();

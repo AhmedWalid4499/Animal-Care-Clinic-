@@ -94,7 +94,8 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 }
 
 /* content */
-main { padding: 20px 0 40px; }
+/* main is also .wrap, whose padding shorthand would zero this: without it the first card touches the tabs */
+main.wrap { padding-top: 20px; padding-bottom: 40px; }
 .view { display: grid; gap: 16px; animation: enter .2s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .view, .status.on .dot { animation: none; } }
@@ -1080,7 +1081,7 @@ footer.site b { color: var(--ink-2); }
   function clinicOpenNow() {
     const c = d && d.call;
     if (!c || !c.enabled) return false;
-    if (c.anyTime) return true; // the server's test switch (OWNER_CALLS_ANY_TIME)
+    if (c.anyTime) return true; // calls at any time (the default; OWNER_CALLS_HOURS_ONLY=1 on the server limits them)
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
     const get = (k) => (parts.find((p) => p.type === k) || {}).value;
     const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
