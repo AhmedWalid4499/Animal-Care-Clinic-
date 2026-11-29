@@ -236,3 +236,18 @@ export async function publicBookingApi(pool, req, res, url, { send, readJson, af
   }
   return answer(404, { error: 'not found' });
 }
+
+/**
+ * Is the clinic open right now (the same opening times as online booking)? Owners can call the clinic from their page
+ * only then (28 Nov 2026). OWNER_CALLS_ANY_TIME=1 lifts it (the automated tests run at any hour).
+ */
+export function clinicOpenNow(now = Date.now()) {
+  if (process.env.OWNER_CALLS_ANY_TIME === '1') return true;
+  const p = cairoParts(now);
+  const weekday = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  if (!HOURS.days.includes(weekday)) return false;
+  const [fh, fm] = hm(HOURS.from);
+  const [th, tm] = hm(HOURS.to);
+  const min = p.hh * 60 + p.mm;
+  return min >= fh * 60 + fm && min < th * 60 + tm;
+}

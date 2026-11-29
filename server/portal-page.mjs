@@ -273,8 +273,27 @@ footer.site b { color: var(--ink-2); }
 .gone h1 { font-size: 22px; margin: 0 0 6px; }
 .skeleton { height: 140px; margin: 20px 16px; border-radius: var(--radius); background: linear-gradient(90deg, var(--card), var(--bg), var(--card)); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
+/* "Call the clinic" over the internet (28 Nov 2026) */
+.hero .quick a.call-online { background: #fff; color: var(--accent-2); border-color: #fff; }
+.hero .quick .call-closed { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 4px; color: rgba(255,255,255,.85); font-size: 13px; }
+#call-layer:empty { display: none; }
+.call-sheet { position: fixed; inset-inline: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 50; max-width: 440px; margin-inline: auto; background: var(--card); color: var(--ink); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.28); padding: 18px; }
+.call-sheet.live { background: var(--accent-2); color: #fff; }
+.call-head { display: flex; align-items: center; gap: 12px; }
+.call-head img, .call-head .mark { width: 48px; height: 48px; border-radius: 12px; object-fit: contain; background: #fff; display: grid; place-items: center; font-size: 22px; }
+.call-head small { display: block; opacity: .8; font-size: 12px; font-weight: 600; }
+.call-head b { font-size: 17px; }
+.call-state { margin: 14px 0; font-size: 15px; font-weight: 600; }
+.call-state.done { font-weight: 400; color: var(--ink-2); }
+.call-timer { font-variant-numeric: tabular-nums; }
+.call-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.call-sheet.live .btn { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.3); color: #fff; }
+.call-sheet.live .btn.on { background: #fff; color: var(--accent-2); }
+.call-sheet.live .btn.hangup { background: #d93a2f; border-color: #d93a2f; }
+.call-sheet .hang { display: inline-grid; transform: rotate(135deg); }
 @media print {
   :root { --bg: #fff; --card: #fff; --shadow: none; }
+  #call-layer { display: none !important; }
   .topbar, .tabs, .hero .quick, .actions, .filters, .no-print, .status { display: none !important; }
   .hero { background: none; color: #000; }
   body { padding: 0; }
@@ -316,6 +335,8 @@ footer.site b { color: var(--ink-2); }
     star: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z',
     pen: 'M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z',
     upload: 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12',
+    mic: 'M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v3M8 22h8',
+    micoff: 'M3 3l18 18M9 9v3a3 3 0 005.1 2.1M15 9.3V5a3 3 0 00-5.9-.7M17 16.9A7 7 0 015 12v-2M19 10v2c0 .4 0 .8-.1 1.2M12 19v3M8 22h8',
   };
   const VIEWS = ['home', 'pets', 'appointments', 'prescriptions', 'requests', 'details'];
   const NAV_ICON = { home: 'home', pets: 'paw', appointments: 'calendar', prescriptions: 'pill', requests: 'clip', details: 'user', book: 'calendar', consents: 'pen' };
@@ -462,6 +483,7 @@ footer.site b { color: var(--ink-2); }
       h('p', null, t('lead', { clinic: clinicName() })),
       d.owner.code ? h('div', { class: 'idchip' }, t('customerId'), ' ', h('b', { class: 'ltr' }, d.owner.code)) : null,
       h('div', { class: 'quick' },
+        callButton(),
         phone ? h('a', { href: 'tel:' + String(phone).replace(/[^\\d+]/g, '') }, icon('phone'), t('callClinic')) : null,
         wa ? h('a', { href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener noreferrer' }, icon('chat'), t('whatsappClinic')) : null,
         d.clinic.address ? h('a', { class: 'directions', href: directionsUrl(d.clinic.address), target: '_blank', rel: 'noopener noreferrer' }, icon('pin'), t('directions')) : null)));
@@ -1042,6 +1064,187 @@ footer.site b { color: var(--ink-2); }
   }
   const bookButton = (cls) => h('a', { class: 'btn sm ' + (cls || 'primary') + ' book-link', href: '#book' }, icon('calendar'), t('bookOnline'));
 
+
+  // ---- "Call the clinic" over the internet (28 Nov 2026, change request). A voice call from this page to the clinic's
+  // app (WebRTC, audio only), set up over a WebSocket to /o/<token>/call. In opening hours only; it rings the staff the
+  // clinic chose to answer customer calls. The call screen lives outside #app, so the page refreshing keeps the call.
+  const callLayer = document.createElement('div');
+  callLayer.id = 'call-layer';
+  document.body.appendChild(callLayer);
+  let call = null; // { id, state, ws, pc, stream, audio, outIce, inIce, signalled, muted, startedAt, reason }
+  let callTick = null;
+  let tone = null;
+  const hmMin = (s) => { const x = String(s).split(':').map(Number); return x[0] * 60 + x[1]; };
+  function clinicOpenNow() {
+    const c = d && d.call;
+    if (!c || !c.enabled) return false;
+    if (c.anyTime) return true; // the server's test switch (OWNER_CALLS_ANY_TIME)
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+    const get = (k) => (parts.find((p) => p.type === k) || {}).value;
+    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
+    const min = (Number(get('hour')) % 24) * 60 + Number(get('minute'));
+    return c.days.indexOf(wd) >= 0 && min >= hmMin(c.from) && min < hmMin(c.to);
+  }
+  function hoursText() {
+    const c = d.call;
+    const day = (n) => new Intl.DateTimeFormat(L() === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 1 + n))); // 1 Nov 2026 is a Sunday
+    // Days in a row (Saturday to Wednesday, across the week's end) read as a range.
+    let run = c.days.length > 2;
+    for (let i = 1; i < c.days.length; i++) if (c.days[i] !== (c.days[i - 1] + 1) % 7) run = false;
+    const days = run ? day(c.days[0]) + '–' + day(c.days[c.days.length - 1]) : c.days.map(day).join(L() === 'ar' ? '، ' : ', ');
+    return t('callHours', { days: days, from: c.from, to: c.to });
+  }
+  function callButton() {
+    if (!d.call || !d.call.enabled) return null;
+    if (!clinicOpenNow()) return h('span', { class: 'call-closed' }, icon('phone'), hoursText());
+    return h('a', { href: '#', class: 'call-online', onclick: (e) => { e.preventDefault(); startCall(); } }, icon('phone'), t('callOnline'));
+  }
+  function playTone(on) {
+    stopTone();
+    if (!on) return;
+    try {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const beep = () => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.frequency.value = 425;
+        g.gain.setValueAtTime(0.04, ac.currentTime);
+        g.gain.setValueAtTime(0, ac.currentTime + 1);
+        o.connect(g); g.connect(ac.destination);
+        o.start(); o.stop(ac.currentTime + 1.05);
+      };
+      beep();
+      tone = { ac: ac, timer: setInterval(beep, 4000) };
+    } catch (e) { tone = null; }
+  }
+  function stopTone() {
+    if (!tone) return;
+    clearInterval(tone.timer);
+    try { tone.ac.close(); } catch (e) {}
+    tone = null;
+  }
+  function callSend(action, extra) {
+    if (call && call.ws && call.ws.readyState === 1) call.ws.send(JSON.stringify(Object.assign({ type: 'call', action: action, callId: call.id }, extra || {})));
+  }
+  async function startCall() {
+    if (call && call.state !== 'ended') return;
+    call = { id: crypto.randomUUID(), state: 'starting', outIce: [], inIce: [], signalled: false, muted: false };
+    drawCall();
+    if (!clinicOpenNow()) return endCall('closed');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    } catch (e) {
+      return endCall('nomic');
+    }
+    if (!call || call.state === 'ended') { stream.getTracks().forEach((tr) => tr.stop()); return; }
+    call.stream = stream;
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + base + '/call');
+    call.ws = ws;
+    ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onCallMessage(m).catch(() => hangUp('failed')); };
+    ws.onclose = () => { if (call && call.ws === ws && call.state !== 'ended') endCall(call.state === 'active' ? 'ended' : 'failed'); };
+  }
+  async function onCallMessage(m) {
+    if (!call || call.state === 'ended') return;
+    if (m.type === 'hello') {
+      if (!m.open) return endCall('closed');
+      const pc = new RTCPeerConnection({ iceServers: m.iceServers || [] });
+      call.pc = pc;
+      call.stream.getTracks().forEach((tr) => pc.addTrack(tr, call.stream));
+      pc.onicecandidate = (e) => {
+        if (!e.candidate || !call || call.pc !== pc) return;
+        const c = e.candidate.toJSON();
+        if (call.signalled) callSend('ice', { candidate: c }); else call.outIce.push(c);
+      };
+      pc.ontrack = (e) => {
+        if (!call) return;
+        call.audio = call.audio || new Audio();
+        call.audio.autoplay = true;
+        call.audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+        call.audio.play().catch(() => {});
+      };
+      pc.onconnectionstatechange = () => {
+        if (!call || call.pc !== pc) return;
+        if (pc.connectionState === 'connected' && call.state !== 'active') { stopTone(); call.state = 'active'; call.startedAt = Date.now(); drawCall(); }
+        else if (pc.connectionState === 'failed') hangUp('failed');
+      };
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      callSend('invite', { sdp: offer.sdp });
+      call.signalled = true;
+      call.outIce.forEach((c) => callSend('ice', { candidate: c }));
+      call.outIce = [];
+      return;
+    }
+    if (m.type !== 'call' || m.callId !== call.id) return;
+    if (m.action === 'ringing') { call.state = 'ringing'; drawCall(); playTone(true); }
+    else if (m.action === 'answer') {
+      stopTone();
+      call.state = 'connecting';
+      drawCall();
+      await call.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+      call.inIce.forEach((c) => call.pc.addIceCandidate(c).catch(() => {}));
+      call.inIce = [];
+    } else if (m.action === 'ice') {
+      if (call.pc && call.pc.remoteDescription) call.pc.addIceCandidate(m.candidate).catch(() => {}); else call.inIce.push(m.candidate);
+    } else if (m.action === 'closed') endCall('closed');
+    else if (m.action === 'busy') endCall('busy');
+    else if (m.action === 'unavailable' || m.action === 'declined' || m.action === 'timeout') endCall('noanswer');
+    else if (m.action === 'ended') endCall('ended');
+  }
+  function hangUp(reason) {
+    if (!call || call.state === 'ended') return;
+    callSend(call.state === 'active' || call.state === 'connecting' ? 'end' : 'cancel');
+    endCall(reason || 'ended');
+  }
+  function endCall(reason) {
+    if (!call) return;
+    stopTone();
+    if (call.pc) call.pc.close();
+    if (call.stream) call.stream.getTracks().forEach((tr) => tr.stop());
+    if (call.audio) { call.audio.pause(); call.audio.srcObject = null; }
+    const ws = call.ws;
+    call.ws = null;
+    call.pc = null;
+    if (ws) { try { ws.close(); } catch (e) {} }
+    call.state = 'ended';
+    call.reason = reason;
+    drawCall();
+    if (reason === 'ended') setTimeout(() => { if (call && call.state === 'ended' && call.reason === 'ended') { call = null; drawCall(); } }, 4000);
+  }
+  function toggleMute() {
+    if (!call || !call.stream) return;
+    call.muted = !call.muted;
+    call.stream.getAudioTracks().forEach((tr) => { tr.enabled = !call.muted; });
+    drawCall();
+  }
+  const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function drawCall() {
+    clearInterval(callTick);
+    if (!call || !d) { callLayer.replaceChildren(); return; }
+    document.documentElement.dir = L() === 'ar' ? 'rtl' : 'ltr';
+    const status = {
+      starting: t('callStarting'), ringing: t('callRinging'), connecting: t('callConnecting'), active: t('callConnected'),
+    }[call.state];
+    const endText = call.state === 'ended' ? {
+      ended: t('callEnded'), closed: t('callClosedNow', { hours: hoursText() }), busy: t('callBusy'), nomic: t('callNoMic'), failed: t('callFailed'), noanswer: t('callNoAnswer'),
+    }[call.reason] : null;
+    const timer = h('span', { class: 'call-timer' }, call.state === 'active' ? mmss(Date.now() - call.startedAt) : '');
+    if (call.state === 'active') callTick = setInterval(() => { timer.textContent = mmss(Date.now() - call.startedAt); }, 1000);
+    const wa = waClinic();
+    const live = call.state !== 'ended';
+    callLayer.replaceChildren(h('div', { class: 'call-sheet' + (live ? ' live' : ''), role: 'dialog', 'aria-live': 'assertive', 'aria-label': t('callTitle') },
+      h('div', { class: 'call-head' },
+        d.clinic.logo ? h('img', { src: d.clinic.logo, alt: '' }) : h('div', { class: 'mark' }, '🐾'),
+        h('div', null, h('small', null, t('callTitle')), h('b', null, clinicName()))),
+      h('p', { class: 'call-state' + (live ? '' : ' done') }, live ? status : endText, ' ', timer),
+      h('div', { class: 'call-buttons' },
+        live && call.state !== 'starting' ? h('button', { type: 'button', class: 'btn' + (call.muted ? ' on' : ''), onclick: toggleMute, 'aria-pressed': call.muted ? 'true' : 'false' }, icon(call.muted ? 'micoff' : 'mic'), call.muted ? t('unmute') : t('mute')) : null,
+        live ? h('button', { type: 'button', class: 'btn hangup', onclick: () => hangUp('ended') }, h('span', { class: 'hang' }, icon('phone')), t('hangUp')) : null,
+        !live && (call.reason === 'noanswer' || call.reason === 'closed') && wa ? h('a', { class: 'btn primary', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener noreferrer' }, icon('chat'), t('whatsappClinic')) : null,
+        !live ? h('button', { type: 'button', class: 'btn', onclick: () => { call = null; drawCall(); } }, t('callClose')) : null)));
+  }
+
   function render() {
     const app = document.getElementById('app');
     document.documentElement.lang = L();
@@ -1121,6 +1324,15 @@ footer.site b { color: var(--ink-2); }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !gone) load(); });
   setInterval(() => { if (!gone) load(); }, 120000);
+
+  // The call button turns on at opening time (and off at closing) without reloading the page.
+  let wasOpen = null;
+  setInterval(() => {
+    if (!d || gone || view() !== 'home' || (call && call.state !== 'ended')) return;
+    const open = clinicOpenNow();
+    if (wasOpen !== null && open !== wasOpen) render();
+    wasOpen = open;
+  }, 60000);
 
   if (gone) render();
   else { load(); connect(); }

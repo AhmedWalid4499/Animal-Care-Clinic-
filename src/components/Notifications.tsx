@@ -24,6 +24,7 @@ export function notificationText(n: ClinicNotification, t: T, fmt: Formatters): 
     lab: String(d.lab ?? ''), n: String(d.n ?? ''),
     // A signed consent form an owner sent back from their page (schema v26).
     procedure: String(d.procedure ?? ''),
+    pets: String(d.pets ?? ''), phone: String(d.phone ?? ''),
   };
   return t(`notify.${n.kind}.${n.event}`, vars).replace(/\(\s*\)/g, '').replace(/[:：]\s*$/, '').trim();
 }
@@ -37,7 +38,7 @@ function ago(iso: string, t: T, locale: string) {
   return rtf.format(-Math.round(s / 86400), 'day');
 }
 
-const KIND_ICON: Record<NotifyKind, string> = { appointment: 'calendar', visit: 'stethoscope', payment: 'receipt', conflict: 'edit', queue: 'clipboard', found: 'paw', lab: 'file', consent: 'edit' };
+const KIND_ICON: Record<NotifyKind, string> = { appointment: 'calendar', visit: 'stethoscope', payment: 'receipt', conflict: 'edit', queue: 'clipboard', found: 'paw', lab: 'file', consent: 'edit', ownercall: 'phone' };
 
 /** The bell: unread count, the list, and each person's on/off choices. */
 export function NotificationBell({ floating }: { floating?: boolean }) {
@@ -117,7 +118,7 @@ export function NotificationBell({ floating }: { floating?: boolean }) {
           <footer>
             <div className="small muted">{t('notify.prefs')}</div>
             <div className="kinds">
-              {NOTIFY_KINDS.filter((k) => (k !== 'queue' && k !== 'lab') || canVisit).map((k) => (
+              {NOTIFY_KINDS.filter((k) => ((k !== 'queue' && k !== 'lab') || canVisit) && (k !== 'ownercall' || !!me?.answers_calls)).map((k) => (
                 <label key={k} className="check small">
                   <input type="checkbox" checked={!off.has(k)} onChange={() => toggleKind(k)} /> {t(`notify.kind.${k}`)}
                 </label>

@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   deleted_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS chat_messages_conv ON chat_messages (conversation_id, seq DESC);
+-- @-mentions (28 Nov 2026): the user ids a message mentions, or '*' for everyone in the chat.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS mentions jsonb NOT NULL DEFAULT '[]';
 -- A photo or file sent in a chat: its bytes are on the volume like X-rays (files table + FILES_DIR), so the nightly
 -- backup copies them off-site; who may open it is decided by the conversation.
 CREATE TABLE IF NOT EXISTS chat_files (

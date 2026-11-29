@@ -58,6 +58,8 @@ export interface User {
   /** LAB accounts only: the lab's name, shown with its results (schema v24). */
   lab_name?: string | null;
   job_title?: string | null; phone?: string | null; photo_url?: string | null; availability?: Availability | null; status_note?: string | null;
+  /** Rings when an owner calls the clinic from their page (schema v28; the Admin chooses). */
+  answers_calls?: number;
 }
 /**
  * Everything a person is (schema v14: users.roles, e.g. "ADMIN,DOCTOR"). Before v14 there was one role, and an Admin was

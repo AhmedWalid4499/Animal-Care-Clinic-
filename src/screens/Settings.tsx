@@ -278,7 +278,7 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={!f.name || !f.email || !roles.length} onClick={() => {
           try {
-            saveUser({ name: f.name!, email: f.email!, roles, locale: f.locale as 'ar' | 'en', is_active: !!f.is_active, password: f.password || undefined }, item.id);
+            saveUser({ name: f.name!, email: f.email!, roles, locale: f.locale as 'ar' | 'en', is_active: !!f.is_active, password: f.password || undefined, answers_calls: !!f.answers_calls }, item.id);
             toast(t('app.saved'));
             if (f.password) onInvite({ name: f.name!, email: f.email!, role: highestRole(roles), roles: roles.join(',') }, f.password);
             else onClose();
@@ -317,6 +317,8 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
           </Field>
         )}
         <label className="check"><input type="checkbox" checked={!!f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked ? 1 : 0 })} /> {t('common.active')}</label>
+        {/* Owners calling the clinic from their page ring the people ticked here (in opening hours). */}
+        <label className="check span2"><input type="checkbox" name="answers-calls" checked={!!f.answers_calls} onChange={(e) => setF({ ...f, answers_calls: e.target.checked ? 1 : 0 })} /> <span>{t('settings.answersCalls')}<br /><span className="muted small">{t('settings.answersCallsHint')}</span></span></label>
       </div>
       {confirmReset && item.id && (
         <Confirm

@@ -11,11 +11,11 @@ import bcrypt from 'bcryptjs';
 import { WebSocketServer } from 'ws';
 import { createPool, migrate } from './db.mjs';
 import { applyChanges, assignOwnerCodes, bootstrapRows, pullSince } from './sync.mjs';
-import { callPushText, chatPushText, pushTo, sendPush, setupPush } from './notify.mjs';
+import { callPushText, chatPushText, ownerCallPushText, pushTo, sendPush, setupPush } from './notify.mjs';
 import { backupStatus, dump, restore, runBackup, scheduleBackups } from './backup.mjs';
 import { MAX_FILE, fileBytes, readBody, saveFile, storageInfo, validFileId } from './files.mjs';
-import { handleOwnerPage, ownerPagesChanged } from './portal.mjs';
-import { publicBookingApi } from './booking.mjs';
+import { findOwner, handleOwnerPage, ownerPagesChanged } from './portal.mjs';
+import { clinicOpenNow, publicBookingApi } from './booking.mjs';
 import { handleTag } from './tags.mjs';
 import { handleClinicPage } from './clinic-page.mjs';
 import { handleLab } from './lab.mjs';
@@ -266,7 +266,8 @@ async function deliverChat(clinicId, { message, members, conversation, isNew = t
   for (const id of members) {
     const u = users.get(id);
     if (id === message.sender_id || !u?.active || u.availability === 'DND' || activeSomewhere(clinicId, id)) continue;
-    pushTo(pool, id, chatPushText({ locale: u.locale, sender, conversation, message }), 6 * 3600).catch((e) => console.warn('chat push', e.message));
+    const mentioned = (message.mentions ?? []).includes(id) || (message.mentions ?? []).includes('*');
+    pushTo(pool, id, chatPushText({ locale: u.locale, sender, conversation, message, mentioned }), 6 * 3600).catch((e) => console.warn('chat push', e.message));
   }
 }
 
@@ -274,8 +275,10 @@ const calls = createCalls({
   socketsOf,
   sendTo,
   isActiveUser: async (clinicId, userId) => !!(await chat.clinicUsers(pool, clinicId)).get(userId)?.active,
+  answerers: (clinicId) => customerCallAnswerers(clinicId),
   onChange: updatePresence,
   onRinging: async (call) => {
+    if (call.kind === 'owner') return ownerCallRinging(call);
     if (activeSomewhere(call.clinicId, call.to)) return;
     const users = await chat.clinicUsers(pool, call.clinicId);
     const callee = users.get(call.to);
@@ -283,6 +286,7 @@ const calls = createCalls({
     pushTo(pool, call.to, callPushText({ locale: callee.locale, caller: users.get(call.from)?.name ?? '', callId: call.id }), 60).catch(() => {});
   },
   onFinished: async (call, status, seconds) => {
+    if (call.kind === 'owner') return ownerCallFinished(call, status).catch((e) => console.warn('owner call record', e.message));
     try {
       const r = await chat.recordCall(pool, call.clinicId, call.from, call.to, status, seconds);
       await deliverChat(call.clinicId, { message: r.message, members: r.members, conversation: r.conversation, newConversation: r.created ? r.conversation : null });
@@ -296,6 +300,78 @@ const calls = createCalls({
     }
   },
 });
+
+// ---------------------------------------------------------------- owners calling the clinic (28 Nov 2026)
+/** The staff the Admin chose to answer customer calls (Settings → Users), active, not on Do not disturb. */
+async function customerCallAnswerers(clinicId) {
+  const r = await pool.query(
+    `SELECT id FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND COALESCE((data->>'is_active')::int, 0) = 1
+       AND COALESCE((data->>'answers_calls')::int, 0) = 1 AND COALESCE(data->>'role', '') <> 'LAB' AND COALESCE(data->>'availability', '') <> 'DND'`,
+    [clinicId],
+  );
+  return r.rows.map((x) => x.id);
+}
+/** Ringing: answerers who aren't using the app right now get a phone push. */
+async function ownerCallRinging(call) {
+  const users = await chat.clinicUsers(pool, call.clinicId);
+  for (const id of call.targets) {
+    const u = users.get(id);
+    if (!u?.active || activeSomewhere(call.clinicId, id)) continue;
+    pushTo(pool, id, ownerCallPushText({ locale: u.locale, owner: call.owner.name, callId: call.id, ownerId: call.owner.id }), 60).catch(() => {});
+  }
+}
+/** Nobody answered (or all declined): a "missed call from <owner>" in the answerers' bell and on their phones. */
+async function ownerCallFinished(call, status) {
+  if (status === 'completed') return;
+  const users = await chat.clinicUsers(pool, call.clinicId);
+  const data = { owner_id: call.owner.id, owner: call.owner.name, phone: call.owner.phone, pets: call.owner.pets.join('، ') };
+  const out = [];
+  for (const id of call.targets) {
+    const u = users.get(id);
+    if (!u?.active) continue;
+    const n = { id: crypto.randomUUID(), user_id: id, locale: u.locale || 'ar', kind: 'ownercall', event: 'missed', data };
+    await pool.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, call.clinicId, n.user_id, n.kind, n.event, n.data]);
+    out.push(n);
+  }
+  deliver(call.clinicId, out);
+}
+/** The live connection of an owner's page while it calls the clinic (/o/<token>/call). Not in `sockets`: never sees clinic data. */
+async function ownerCallSocket(req, socket, head, token) {
+  const owner = await findOwner(pool, token).catch(() => null);
+  if (!owner) {
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+    return socket.destroy();
+  }
+  const pets = (await pool.query(
+    "SELECT data->>'name' AS name FROM rows WHERE clinic_id = $1 AND tbl = 'pets' AND NOT deleted AND data->>'owner_id' = $2 AND COALESCE(data->>'status', 'ACTIVE') = 'ACTIVE' ORDER BY data->>'name' LIMIT 6",
+    [owner.clinic_id, owner.id],
+  )).rows.map((p) => p.name);
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.clinicId = owner.clinic_id;
+    ws.owner = { id: owner.id, name: owner.data.full_name ?? '', phone: owner.data.phone ?? null, pets };
+    ws.alive = true;
+    ws.on('pong', () => (ws.alive = true));
+    ownerSockets.add(ws);
+    ws.on('close', () => {
+      ownerSockets.delete(ws);
+      calls.socketClosed(ws);
+    });
+    ws.on('message', (raw) => {
+      let m;
+      try {
+        m = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (m?.type !== 'call') return;
+      // Opening hours are checked when the owner presses Call, not only when the page was opened.
+      if (m.action === 'invite' && !clinicOpenNow()) return sendTo(ws, { type: 'call', action: 'closed', callId: m.callId });
+      calls.handle(ws, m).catch((e) => console.warn('owner call', e.message));
+    });
+    sendTo(ws, { type: 'hello', iceServers: iceServers(), open: clinicOpenNow() });
+  });
+}
+const ownerSockets = new Set();
 
 // Members of a chat, for typing indicators (asked a few times a second at most; kept for 30 s).
 const memberCache = new Map();
@@ -394,7 +470,7 @@ async function chatApi(req, res, url, s) {
   m = /^\/api\/chat\/messages\/([^/]+)$/.exec(p);
   if (m && req.method === 'POST') {
     const b = await readJson(req);
-    const r = await chat.changeMessage(pool, s.clinicId, me, decodeURIComponent(m[1]), { body: b.body, remove: !!b.delete, react: b.react });
+    const r = await chat.changeMessage(pool, s.clinicId, me, decodeURIComponent(m[1]), { body: b.body, remove: !!b.delete, react: b.react, mentions: b.mentions });
     if (!r.unchanged) toUsers(s.clinicId, r.members, { type: 'chat:message', message: r.message });
     return send(res, 200, { message: r.message });
   }
@@ -691,6 +767,8 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 server.on('upgrade', async (req, socket, head) => {
   const url = new URL(req.url, 'http://localhost');
+  const ownerCall = /^\/o\/([A-Za-z0-9_-]{20,64})\/call$/.exec(url.pathname);
+  if (ownerCall) return ownerCallSocket(req, socket, head, ownerCall[1]);
   if (url.pathname !== '/api/live') return socket.destroy();
   const s = await auth(req).catch(() => null);
   if (!s) {
@@ -728,7 +806,7 @@ server.on('upgrade', async (req, socket, head) => {
   });
 });
 setInterval(() => {
-  for (const set of sockets.values()) for (const ws of set) {
+  for (const set of [...sockets.values(), ownerSockets]) for (const ws of set) {
     if (!ws.alive) ws.terminate();
     else {
       ws.alive = false;

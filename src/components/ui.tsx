@@ -46,6 +46,8 @@ const paths: Record<string, string> = {
   back: 'M15 18l-6-6 6-6',
   leave: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9',
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z',
+  play: 'M7 4v16l13-8z',
+  pause: 'M7 4h4v16H7zM13 4h4v16h-4z',
 };
 export function Icon({ name }: { name: keyof typeof paths | string }) {
   return (

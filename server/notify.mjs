@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 
-export const KINDS = ['appointment', 'visit', 'payment', 'conflict', 'queue', 'found', 'lab', 'consent'];
+export const KINDS = ['appointment', 'visit', 'payment', 'conflict', 'queue', 'found', 'lab', 'consent', 'ownercall'];
 
 // ---------------------------------------------------------------- what happened → notifications
 /**
@@ -193,9 +193,10 @@ async function nameOf(c, clinicId, userId) {
 // ---------------------------------------------------------------- push text (the app renders its own from i18n)
 const T = {
   en: {
-    title: { appointment: 'Appointment', visit: 'Visit', payment: 'Payment', conflict: 'Edit replaced', queue: 'Waiting for the vet', found: '🐾 Lost & found', lab: '🧪 Lab results', consent: '✍ Consent form' },
+    title: { appointment: 'Appointment', visit: 'Visit', payment: 'Payment', conflict: 'Edit replaced', queue: 'Waiting for the vet', found: '🐾 Lost & found', lab: '🧪 Lab results', consent: '✍ Consent form', ownercall: '📞 Missed customer call' },
     lab: { results: '{lab} sent {n} result(s) for {pet} ({owner})' },
     consent: { returned: '{owner} sent back the signed consent form for {pet} ({procedure}). Check it.' },
+    ownercall: { missed: '{owner} ({pets}) called the clinic from their page; nobody answered. Call back: {phone}' },
     found: { reported: '{pet} ({owner}) was found: someone scanned the collar tag', located: '{pet} ({owner}) was found: someone scanned the collar tag and shared the location' },
     queue: { waiting: '{by} sent {pet} ({owner}) to the vet: {complaint}', emergency: '🚨 Emergency: {pet} ({owner}) is waiting for the vet: {complaint}' },
     appointment: {
@@ -215,9 +216,10 @@ const T = {
     conflict: { replaced: '{by} changed {label} after you; your edit was replaced', kept: 'Your change to {label} was not applied: {by} changed it later' },
   },
   ar: {
-    title: { appointment: 'موعد', visit: 'زيارة', payment: 'دفعة', conflict: 'تعديل استُبدل', queue: 'في انتظار الطبيب', found: '🐾 المفقودات', lab: '🧪 نتائج التحاليل', consent: '✍ إقرار الموافقة' },
+    title: { appointment: 'موعد', visit: 'زيارة', payment: 'دفعة', conflict: 'تعديل استُبدل', queue: 'في انتظار الطبيب', found: '🐾 المفقودات', lab: '🧪 نتائج التحاليل', consent: '✍ إقرار الموافقة', ownercall: '📞 مكالمة عميل فائتة' },
     lab: { results: '{lab} أرسل {n} نتيجة لـ {pet} ({owner})' },
     consent: { returned: '{owner} أرسل إقرار الموافقة الموقّع لـ {pet} ({procedure}). راجعه.' },
+    ownercall: { missed: '{owner} ({pets}) اتصل بالعيادة من صفحته ولم يرد أحد. اتصل به: {phone}' },
     found: { reported: 'تم العثور على {pet} ({owner}): شخص مسح بطاقة الطوق', located: 'تم العثور على {pet} ({owner}): شخص مسح بطاقة الطوق وشارك الموقع' },
     queue: { waiting: '{by} أرسل {pet} ({owner}) إلى الطبيب: {complaint}', emergency: '🚨 حالة طارئة: {pet} ({owner}) في انتظار الطبيب: {complaint}' },
     appointment: {
@@ -254,6 +256,7 @@ export function urlFor(n) {
   if (n.kind === 'found') return `/#/lost-found?open=${d.report_id}`;
   if (n.kind === 'lab') return `/#/pets/${d.pet_id}?tab=labs`;
   if (n.kind === 'consent') return `/#/consents/${d.consent_id}`;
+  if (n.kind === 'ownercall') return `/#/owners/${d.owner_id}`;
   if (n.kind === 'conflict') return d.tbl === 'appointments' ? `/#/appointments?open=${d.id}` : d.owner_id ? `/#/owners/${d.owner_id}` : d.pet_id ? `/#/pets/${d.pet_id}` : '/#/';
   return '/#/';
 }
@@ -300,18 +303,25 @@ export async function pushTo(pool, userId, payload, ttl = 24 * 3600) {
 
 // ---------------------------------------------------------------- chat push text (Phase 7)
 const CHAT_T = {
-  en: { photo: '📷 Photo', file: '📎 {name}', group: 'Group chat', clinic: 'Whole clinic', calling: '📞 {by} is calling you', missed: 'Missed call from {by}', callTitle: 'Call' },
-  ar: { photo: '📷 صورة', file: '📎 {name}', group: 'محادثة جماعية', clinic: 'العيادة كلها', calling: '📞 {by} يتصل بك', missed: 'مكالمة فائتة من {by}', callTitle: 'مكالمة' },
+  en: { mentioned: '{by} mentioned you', voice: '🎤 Voice message', photo: '📷 Photo', file: '📎 {name}', group: 'Group chat', clinic: 'Whole clinic', calling: '📞 {by} is calling you', missed: 'Missed call from {by}', callTitle: 'Call' },
+  ar: { mentioned: '{by} أشار إليك', voice: '🎤 رسالة صوتية', photo: '📷 صورة', file: '📎 {name}', group: 'محادثة جماعية', clinic: 'العيادة كلها', calling: '📞 {by} يتصل بك', missed: 'مكالمة فائتة من {by}', callTitle: 'مكالمة' },
 };
 const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 
 /** A chat message as a phone notification, in the reader's language. */
-export function chatPushText({ locale, sender, conversation, message }) {
+export function chatPushText({ locale, sender, conversation, message, mentioned = false }) {
   const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
   const where = conversation.kind === 'direct' ? null : conversation.kind === 'clinic' ? L.clinic : conversation.title || L.group;
   const isImage = message.file && /^image\//.test(message.file.mime ?? '');
-  const body = message.body ? String(message.body).slice(0, 180) : message.file ? (isImage ? L.photo : fill(L.file, { name: message.file.name })) : '';
-  return { title: where ? `${sender} · ${where}` : sender, body, url: `/#/chat/${conversation.id}`, tag: `chat-${conversation.id}`, renotify: true, id: message.id };
+  const isVoice = message.file && /^audio\//.test(message.file.mime ?? '');
+  const body = message.body ? String(message.body).slice(0, 180) : message.file ? (isImage ? L.photo : isVoice ? L.voice : fill(L.file, { name: message.file.name })) : '';
+  const who = mentioned ? fill(L.mentioned, { by: sender }) : sender;
+  return { title: where ? `${who} · ${where}` : who, body, url: `/#/chat/${conversation.id}`, tag: `chat-${conversation.id}`, renotify: true, id: message.id };
+}
+/** An owner is calling the clinic from their page (to the staff chosen to answer). */
+export function ownerCallPushText({ locale, owner, callId, ownerId }) {
+  const en = locale === 'en';
+  return { title: en ? '📞 Customer call' : '📞 مكالمة عميل', body: en ? `${owner} is calling the clinic` : `${owner} يتصل بالعيادة`, url: `/#/owners/${ownerId}`, tag: `call-${callId}`, renotify: true, id: callId };
 }
 export function callPushText({ locale, caller, callId, conversationId, missed }) {
   const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
