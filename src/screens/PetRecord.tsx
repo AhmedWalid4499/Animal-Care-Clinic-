@@ -37,6 +37,7 @@ export function PetRecord() {
           text={t('wa.pet', { owner: pet.owner_name, clinic: locale === 'ar' ? settings.name_ar : settings.name_en, pet: pet.name })}
         />
         <button className="btn" onClick={() => nav(`/pets/${id}/print`)}><Icon name="print" /> {t('petRecord.printSummary')}</button>
+        {pet.status === 'ACTIVE' && <button className="btn" onClick={() => nav(`/pets/${id}/blank-report`)}><Icon name="file" /> {t('blankReport.button')}</button>}
         <button className="btn" onClick={() => nav(`/pets/${id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>
         {canVisit && pet.status === 'ACTIVE' && (
           <>

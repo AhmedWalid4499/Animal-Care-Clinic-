@@ -22,6 +22,9 @@ export function Dashboard() {
   return (
     <div className="page">
       <PageHead title={`${t('dashboard.title')} · ${fmt.weekday(d)}`} sub={t('dashboard.stats', counts)}>
+        <button className="btn" onClick={() => nav('/reports/blank')}>
+          <Icon name="file" /> {t('blankReport.button')}
+        </button>
         {canVisit && (
           <>
             <button className="btn" onClick={() => nav('/intake/new')}>
