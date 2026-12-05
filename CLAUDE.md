@@ -112,6 +112,7 @@ WhatsApp click-to-chat: `https://wa.me/<E164>?text=<encoded>` with templates in 
 - `npm run typecheck`, `npm run walkthrough`, `npm run acceptance` and `npm run sync-test` (needs a local Postgres; see the script header) must pass before any PR.
 - Seed: `src/db/seed.ts` loads users, vaccine types, price items, clinic settings from `DATABASE.md` on a fresh database. Demo data only behind `SEED_DEMO=1` (and in the browser prototype).
 - Import: Settings → Data & backup → Import reads the owners/pets sheet (columns in `import/TEMPLATE.md`).
+- Lab module how-to video (5 Dec 2026, Ahmed): `docs/how-to/lab-module-guide-ar.mp4` / `-en.mp4` (~5 min, 1080p, captions, no sound): lab request → lab doctor's account → lab extranet upload → results, trend and A5 print → results by hand. `npm run lab-video` re-records both from the real app and lab extranet with the demo data (`scripts/lab-video.mjs`; local Postgres as for `sync-test`, ffmpeg); captions in the script, button names from i18n. Re-record after changing those screens
 
 ## Milestones (from SCOPE.md §6)
 Scope sign-off 8 Nov · Prototype 13 Nov · Data sheet 22 Nov · Handover 29 Nov 2026 · Fix window to 29 Dec.

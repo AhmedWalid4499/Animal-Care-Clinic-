@@ -475,11 +475,9 @@ function uploadCard(d, open, reqId) {
       });
       const r = await api('upload', { method: 'POST', body: { pet_id: p.id, request_id: reqSelect.value || null, taken_at: date.value, note: note.value, file: { name: file.name, mime: file.type, data }, results: out } });
       status.textContent = '';
-      showPet(p.id);
-      setTimeout(() => {
-        const ok = h('div', { class: 'okmsg', role: 'status' }, t('saved', { n: r.results }));
-        app.querySelector('main')?.prepend(ok);
-      }, 50);
+      // After the page has reloaded the patient (a fixed delay lost the message on a slow connection).
+      await showPet(p.id);
+      app.querySelector('main')?.prepend(h('div', { class: 'okmsg', role: 'status' }, t('saved', { n: r.results })));
     } catch (x) {
       if (!x.quiet) msg.replaceChildren(h('div', { class: 'err' }, x.code === 'file_too_large' ? t('tooLarge') : x.code === 'file_type' ? t('fileType') : x.code === 'date' ? t('badDate') : t('error')));
       saveBtn.disabled = false;
