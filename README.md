@@ -13,9 +13,9 @@ macOS:   ~/Library/Application Support/Animal Care Clinic/data/clinic.sqlite
          ~/Library/Application Support/Animal Care Clinic/data/backups/
 ```
 
-Every change builds both versions: CI produces a Windows exe (`windows.yml`) and a Mac dmg (`macos.yml`) on every push to `main` and every PR, so the Mac build is always the same app as the Windows one. The two computers do **not** share data: each has its own database file (move data with Settings → Data & backup → backup/restore).
+Every change builds both versions: CI produces a Windows exe (`windows.yml`) and a Mac dmg (`macos.yml`) on every push to `main` and every PR, so the Mac build is always the same app as the Windows one. Every feature is in both: cloud sync with the clinic server, notifications, devices, offline mode, backups, exports and automatic updates. Linked to the clinic server, the Mac and the PC see the same live records.
 
-No server needed. Internet is used only to open WhatsApp and to fetch app updates. Backups and Excel export are under **Settings → Data & backup**. Exports and backup files go straight to the Exports folder in Documents (`Documents\Animal Care Clinic\Exports`) with no save dialog.
+No server needed. Internet is used only to open WhatsApp and to fetch app updates. Backups and Excel export are under **Settings → Data & backup**. Exports and backup files go straight to the Exports folder in Documents (Windows `Documents\Animal Care Clinic\Exports`, Mac `~/Documents/Animal Care Clinic/Exports`) with no save dialog.
 
 ## Install on the clinic PC
 
@@ -36,6 +36,17 @@ Download `AnimalCareClinic-<version>-mac.dmg` from **[Releases](https://github.c
    - If macOS says the app "is damaged", run this once in Terminal, then open it again: `xattr -cr "/Applications/Animal Care Clinic.app"`
 
 The dmg is universal: it runs on Apple-chip (M1–M4) and Intel Macs, macOS 11 or later. Same default logins as below. Run it from **Applications** (not from the open dmg) or it can't update itself. If it is started from the dmg, or macOS runs a temporary copy of a downloaded app, it offers **Move to Applications** at start (also under Settings → Data & backup → Updates) and moves and reopens itself.
+
+On the Mac, background mode (the bell → *Keep running in the menu bar and start with the Mac*) works like the Windows tray:
+
+- Closing the window keeps the app running, with an icon in the **menu bar** (top right) and in the Dock. Click the Dock icon, or the menu-bar icon → *Open*, to bring the window back. Quit with **⌘Q** or the menu-bar icon → *Quit*.
+- It starts at login, hidden, straight to the menu bar. macOS may ask you to allow it first: the bell panel then shows **Open Login Items settings**, where you switch Animal Care Clinic on.
+- The first notification makes macOS ask for permission. If alerts never appear, allow Animal Care Clinic in **System Settings → Notifications**.
+- The first export may make macOS ask to let the app use the Documents folder; allow it.
+
+## Install on a Chromebook
+
+No download: the Chromebook uses the clinic server's web app, installed from Chrome. Open the clinic address in Chrome, sign in, and click **Install the app** (or the install icon at the end of the address bar). It then opens in its own window from the shelf, works offline, and updates itself from the server. Details and the Arabic steps for the clinic: [`docs/CHROMEBOOK.md`](docs/CHROMEBOOK.md).
 
 ## Updates
 
@@ -117,7 +128,7 @@ Staff how-to (one A4 page each in Arabic and English): `docs/how-to/Animal-Care-
 | `#/owners`, `#/owners/new` | 2 Owners: search/filter, add/edit, duplicate-phone warning, call/WhatsApp |
 | `#/owners/:id` | 3 Owner detail: pets (deceased greyed), open invoices, balance |
 | `#/pets/:id?tab=timeline\|vaccinations\|weight\|files` | 4 Pet record + print summary |
-| `#/pets/:id/blank-report`, `#/reports/blank` | 4a Blank clinical report to fill in by hand (2 × A5): with the pet's details, or fully blank from the dashboard |
+| `#/pets/:id/blank-report`, `#/reports/blank` | 4a Blank clinical report to fill in by hand (2 pages, A5 or scaled up on A4): from the pet's Print & forms menu with its details (or Blank), or fully blank from the dashboard |
 | `#/pets/:id/visits/new`, `#/visits/:id/edit` | 5 Visit: prescriptions, vaccinations (auto next-due), follow-up appointment, local draft |
 | `#/appointments?view=day\|week` | 6 Appointments: create/reschedule, done → new visit, no-show, overlap warning |
 | `#/invoices`, `#/invoices/:id`, `#/invoices/:id/print` | 7 Invoices: price-list lines, discount, cash/InstaPay/card payments, A5 receipt |

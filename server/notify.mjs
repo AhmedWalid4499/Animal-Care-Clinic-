@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 
-export const KINDS = ['appointment', 'visit', 'payment', 'conflict', 'queue'];
+export const KINDS = ['appointment', 'visit', 'payment', 'conflict', 'queue', 'found', 'lab', 'consent', 'ownercall'];
 
 // ---------------------------------------------------------------- what happened → notifications
 /**
@@ -16,7 +16,7 @@ export const KINDS = ['appointment', 'visit', 'payment', 'conflict', 'queue'];
  */
 export async function createNotifications(c, clinicId, actor, events, conflicts, { seenSeq = null, firstSeq = 0 } = {}) {
   const users = (await c.query(
-    "SELECT id, data->>'locale' AS locale, data->>'role' AS role, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1",
+    "SELECT id, data->>'locale' AS locale, data->>'role' AS role, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1 AND COALESCE(data->>'role', '') <> 'LAB'",
     [clinicId],
   )).rows;
   const byId = new Map(users.map((u) => [u.id, u]));
@@ -45,16 +45,19 @@ export async function createNotifications(c, clinicId, actor, events, conflicts,
   for (const e of events) {
     const a = e.after;
     if (e.tbl === 'appointments') {
-      const base = { appointment_id: e.id, pet_id: a.pet_id, at: a.scheduled_at, type: a.type, ...(await pet(a.pet_id)) };
+      // A guest (schema v25) has no pet/owner record yet: name them from the booking itself.
+      const who = a.pet_id ? await pet(a.pet_id) : { pet: a.guest_pet_name || a.guest_name || '', owner: a.guest_name || '', phone: a.guest_phone || '' };
+      const base = { appointment_id: e.id, pet_id: a.pet_id, at: a.scheduled_at, type: a.type, ...who };
       const placed = e.isNew || ('scheduled_at' in e.cols && e.before?.scheduled_at !== a.scheduled_at);
       if (e.isNew) everyoneElse('appointment', 'booked', base);
+      else if ('status' in e.cols && e.before?.status === 'REQUESTED' && a.status === 'SCHEDULED') everyoneElse('appointment', 'accepted', base);
       else if ('scheduled_at' in e.cols && e.before?.scheduled_at !== a.scheduled_at) everyoneElse('appointment', 'moved', { ...base, from: e.before?.scheduled_at });
       else if ('status' in e.cols && e.before?.status !== a.status) everyoneElse('appointment', String(a.status).toLowerCase(), base);
       // Double booking that no device could warn about (booked on two devices without a connection): the other
       // booking reached the server after this device last synced. Tell both people.
       if (placed && a.status === 'SCHEDULED' && seenSeq !== null && a.scheduled_at) {
         for (const o of await unseenOverlaps(c, clinicId, e.id, a, seenSeq, firstSeq)) {
-          const other = { ...(await pet(o.data.pet_id)) };
+          const other = o.data.pet_id ? { ...(await pet(o.data.pet_id)) } : { pet: o.data.guest_pet_name || o.data.guest_name || '' };
           add(actor.id, 'appointment', 'overlap', { ...base, other_pet: other.pet, other_at: o.data.scheduled_at, other_id: o.id });
           const booker = stampUser(o.versions?.scheduled_at);
           if (booker && booker !== actor.id) add(booker, 'appointment', 'overlap', { appointment_id: o.id, pet_id: o.data.pet_id, at: o.data.scheduled_at, ...other, other_pet: base.pet, other_at: a.scheduled_at, other_id: e.id });
@@ -83,6 +86,75 @@ export async function createNotifications(c, clinicId, actor, events, conflicts,
     if (k.actorWon) add(k.otherUser, 'conflict', 'replaced', data); // your earlier edit was replaced by the actor's
     else out.push({ id: crypto.randomUUID(), user_id: actor.id, locale: byId.get(actor.id)?.locale || 'ar', kind: 'conflict', event: 'kept', data: { ...data, by: (await nameOf(c, clinicId, k.otherUser)) } });
   }
+  for (const n of out) {
+    await c.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, clinicId, n.user_id, n.kind, n.event, n.data]);
+  }
+  return out;
+}
+
+/**
+ * Lost & found (schema v18): someone scanned a pet's collar tag and pressed Alert. Everyone at the clinic is told
+ * (each person can switch the kind off in the bell). Returns the stored notifications, to deliver like the others.
+ */
+export async function createFoundNotifications(c, clinicId, data) {
+  const users = (await c.query(
+    "SELECT id, data->>'locale' AS locale, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1 AND COALESCE(data->>'role', '') <> 'LAB'",
+    [clinicId],
+  )).rows;
+  const out = users
+    .filter((u) => !u.off.split(',').map((s) => s.trim()).includes('found'))
+    .map((u) => ({ id: crypto.randomUUID(), user_id: u.id, locale: u.locale || 'ar', kind: 'found', event: data.located ? 'located' : 'reported', data }));
+  for (const n of out) {
+    await c.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, clinicId, n.user_id, n.kind, n.event, n.data]);
+  }
+  return out;
+}
+
+/** A lab doctor uploaded results on the lab extranet (server/lab.mjs): the Admins and Doctors who want lab notifications. */
+export async function createLabNotifications(c, clinicId, data) {
+  const users = (await c.query(
+    "SELECT id, data->>'locale' AS locale, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1 AND data->>'role' IN ('ADMIN', 'DOCTOR')",
+    [clinicId],
+  )).rows;
+  const out = users
+    .filter((u) => !u.off.split(',').map((s) => s.trim()).includes('lab'))
+    .map((u) => ({ id: crypto.randomUUID(), user_id: u.id, locale: u.locale || 'ar', kind: 'lab', event: 'results', data }));
+  for (const n of out) {
+    await c.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, clinicId, n.user_id, n.kind, n.event, n.data]);
+  }
+  return out;
+}
+
+/**
+ * An owner uploaded the signed copy of a consent form on their page (schema v26, server/portal.mjs): everyone at the
+ * clinic who wants consent notifications, to check it.
+ */
+export async function createConsentNotifications(c, clinicId, data) {
+  const users = (await c.query(
+    "SELECT id, data->>'locale' AS locale, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1 AND COALESCE(data->>'role', '') <> 'LAB'",
+    [clinicId],
+  )).rows;
+  const out = users
+    .filter((u) => !u.off.split(',').map((s) => s.trim()).includes('consent'))
+    .map((u) => ({ id: crypto.randomUUID(), user_id: u.id, locale: u.locale || 'ar', kind: 'consent', event: 'returned', data }));
+  for (const n of out) {
+    await c.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, clinicId, n.user_id, n.kind, n.event, n.data]);
+  }
+  return out;
+}
+
+/**
+ * An owner booked on their page (event 'online'), or someone with no record sent a request from the public booking
+ * page (event 'requested', server/booking.mjs): everyone at the clinic who wants appointment notifications.
+ */
+export async function createOnlineBookingNotifications(c, clinicId, data, event = 'online') {
+  const users = (await c.query(
+    "SELECT id, data->>'locale' AS locale, COALESCE(data->>'notify_off', '') AS off FROM rows WHERE clinic_id = $1 AND tbl = 'users' AND NOT deleted AND (data->>'is_active')::int = 1 AND COALESCE(data->>'role', '') <> 'LAB'",
+    [clinicId],
+  )).rows;
+  const out = users
+    .filter((u) => !u.off.split(',').map((s) => s.trim()).includes('appointment'))
+    .map((u) => ({ id: crypto.randomUUID(), user_id: u.id, locale: u.locale || 'ar', kind: 'appointment', event, data }));
   for (const n of out) {
     await c.query('INSERT INTO notifications (id, clinic_id, user_id, kind, event, data) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, clinicId, n.user_id, n.kind, n.event, n.data]);
   }
@@ -121,10 +193,17 @@ async function nameOf(c, clinicId, userId) {
 // ---------------------------------------------------------------- push text (the app renders its own from i18n)
 const T = {
   en: {
-    title: { appointment: 'Appointment', visit: 'Visit', payment: 'Payment', conflict: 'Edit replaced', queue: 'Waiting for the vet' },
+    title: { appointment: 'Appointment', visit: 'Visit', payment: 'Payment', conflict: 'Edit replaced', queue: 'Waiting for the vet', found: '🐾 Lost & found', lab: '🧪 Lab results', consent: '✍ Consent form', ownercall: '📞 Missed customer call' },
+    lab: { results: '{lab} sent {n} result(s) for {pet} ({owner})' },
+    consent: { returned: '{owner} sent back the signed consent form for {pet} ({procedure}). Check it.' },
+    ownercall: { missed: '{owner} ({pets}) called the clinic from their page; nobody answered. Call back: {phone}' },
+    found: { reported: '{pet} ({owner}) was found: someone scanned the collar tag', located: '{pet} ({owner}) was found: someone scanned the collar tag and shared the location' },
     queue: { waiting: '{by} sent {pet} ({owner}) to the vet: {complaint}', emergency: '🚨 Emergency: {pet} ({owner}) is waiting for the vet: {complaint}' },
     appointment: {
       booked: '{by} booked {pet} ({owner}) for {at}',
+      online: '🌐 {owner} booked {pet} online for {at}',
+      requested: '🌐 New booking request: {pet} ({owner}, {phone}) for {at}. Accept or decline it.',
+      accepted: '{by} accepted the online booking request for {pet} ({at})',
       moved: '{by} moved {pet}’s appointment to {at}',
       cancelled: '{by} cancelled {pet}’s appointment ({at})',
       no_show: '{pet} was marked no-show ({at})',
@@ -137,10 +216,17 @@ const T = {
     conflict: { replaced: '{by} changed {label} after you; your edit was replaced', kept: 'Your change to {label} was not applied: {by} changed it later' },
   },
   ar: {
-    title: { appointment: 'موعد', visit: 'زيارة', payment: 'دفعة', conflict: 'تعديل استُبدل', queue: 'في انتظار الطبيب' },
+    title: { appointment: 'موعد', visit: 'زيارة', payment: 'دفعة', conflict: 'تعديل استُبدل', queue: 'في انتظار الطبيب', found: '🐾 المفقودات', lab: '🧪 نتائج التحاليل', consent: '✍ إقرار الموافقة', ownercall: '📞 مكالمة عميل فائتة' },
+    lab: { results: '{lab} أرسل {n} نتيجة لـ {pet} ({owner})' },
+    consent: { returned: '{owner} أرسل إقرار الموافقة الموقّع لـ {pet} ({procedure}). راجعه.' },
+    ownercall: { missed: '{owner} ({pets}) اتصل بالعيادة من صفحته ولم يرد أحد. اتصل به: {phone}' },
+    found: { reported: 'تم العثور على {pet} ({owner}): شخص مسح بطاقة الطوق', located: 'تم العثور على {pet} ({owner}): شخص مسح بطاقة الطوق وشارك الموقع' },
     queue: { waiting: '{by} أرسل {pet} ({owner}) إلى الطبيب: {complaint}', emergency: '🚨 حالة طارئة: {pet} ({owner}) في انتظار الطبيب: {complaint}' },
     appointment: {
       booked: '{by} حجز موعداً لـ {pet} ({owner}) يوم {at}',
+      online: '🌐 {owner} حجز موعداً لـ {pet} عبر الإنترنت يوم {at}',
+      requested: '🌐 طلب حجز جديد: {pet} ({owner}، {phone}) يوم {at}. اقبله أو ارفضه.',
+      accepted: '{by} قبل طلب الحجز لـ {pet} ({at})',
       moved: '{by} غيّر موعد {pet} إلى {at}',
       cancelled: '{by} ألغى موعد {pet} ({at})',
       no_show: '{pet} لم يحضر موعده ({at})',
@@ -167,6 +253,10 @@ export function urlFor(n) {
   if (n.kind === 'visit') return `/#/pets/${d.pet_id}`;
   if (n.kind === 'payment') return `/#/invoices/${d.invoice_id}`;
   if (n.kind === 'queue') return '/#/';
+  if (n.kind === 'found') return `/#/lost-found?open=${d.report_id}`;
+  if (n.kind === 'lab') return `/#/pets/${d.pet_id}?tab=labs`;
+  if (n.kind === 'consent') return `/#/consents/${d.consent_id}`;
+  if (n.kind === 'ownercall') return `/#/owners/${d.owner_id}`;
   if (n.kind === 'conflict') return d.tbl === 'appointments' ? `/#/appointments?open=${d.id}` : d.owner_id ? `/#/owners/${d.owner_id}` : d.pet_id ? `/#/pets/${d.pet_id}` : '/#/';
   return '/#/';
 }
@@ -195,15 +285,45 @@ export async function setupPush(pool) {
 
 /** Send each notification to its user's browsers/phones. Dead subscriptions are removed. */
 export async function sendPush(pool, notifications) {
-  for (const n of notifications) {
-    const subs = (await pool.query('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1', [n.user_id])).rows;
-    for (const s of subs) {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(pushText(n)), { TTL: 24 * 3600 });
-      } catch (e) {
-        if (e.statusCode === 404 || e.statusCode === 410) await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [s.endpoint]);
-        else console.warn('push failed', e.statusCode ?? e.message);
-      }
+  for (const n of notifications) await pushTo(pool, n.user_id, pushText(n));
+}
+
+/** One push message ({title, body, url, tag, id}) to every browser/phone of one person. */
+export async function pushTo(pool, userId, payload, ttl = 24 * 3600) {
+  const subs = (await pool.query('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1', [userId])).rows;
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: ttl });
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [s.endpoint]);
+      else console.warn('push failed', e.statusCode ?? e.message);
     }
   }
+}
+
+// ---------------------------------------------------------------- chat push text (Phase 7)
+const CHAT_T = {
+  en: { mentioned: '{by} mentioned you', voice: '🎤 Voice message', photo: '📷 Photo', file: '📎 {name}', group: 'Group chat', clinic: 'Whole clinic', calling: '📞 {by} is calling you', missed: 'Missed call from {by}', callTitle: 'Call' },
+  ar: { mentioned: '{by} أشار إليك', voice: '🎤 رسالة صوتية', photo: '📷 صورة', file: '📎 {name}', group: 'محادثة جماعية', clinic: 'العيادة كلها', calling: '📞 {by} يتصل بك', missed: 'مكالمة فائتة من {by}', callTitle: 'مكالمة' },
+};
+const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+
+/** A chat message as a phone notification, in the reader's language. */
+export function chatPushText({ locale, sender, conversation, message, mentioned = false }) {
+  const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
+  const where = conversation.kind === 'direct' ? null : conversation.kind === 'clinic' ? L.clinic : conversation.title || L.group;
+  const isImage = message.file && /^image\//.test(message.file.mime ?? '');
+  const isVoice = message.file && /^audio\//.test(message.file.mime ?? '');
+  const body = message.body ? String(message.body).slice(0, 180) : message.file ? (isImage ? L.photo : isVoice ? L.voice : fill(L.file, { name: message.file.name })) : '';
+  const who = mentioned ? fill(L.mentioned, { by: sender }) : sender;
+  return { title: where ? `${who} · ${where}` : who, body, url: `/#/chat/${conversation.id}`, tag: `chat-${conversation.id}`, renotify: true, id: message.id };
+}
+/** An owner is calling the clinic from their page (to the staff chosen to answer). */
+export function ownerCallPushText({ locale, owner, callId, ownerId }) {
+  const en = locale === 'en';
+  return { title: en ? '📞 Customer call' : '📞 مكالمة عميل', body: en ? `${owner} is calling the clinic` : `${owner} يتصل بالعيادة`, url: `/#/owners/${ownerId}`, tag: `call-${callId}`, renotify: true, id: callId };
+}
+export function callPushText({ locale, caller, callId, conversationId, missed }) {
+  const L = CHAT_T[locale === 'en' ? 'en' : 'ar'];
+  return { title: L.callTitle, body: fill(missed ? L.missed : L.calling, { by: caller }), url: conversationId ? `/#/chat/${conversationId}` : '/#/chat', tag: `call-${callId}`, renotify: true, id: callId };
 }
