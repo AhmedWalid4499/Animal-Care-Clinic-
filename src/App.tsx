@@ -7,6 +7,7 @@ import { OwnersList, OwnerFormPage } from './screens/Owners';
 import { OwnerDetail } from './screens/OwnerDetail';
 import { PetFormPage } from './screens/PetForm';
 import { PetRecord, PetSummaryPrint } from './screens/PetRecord';
+import { BlankReportPrint } from './screens/BlankReport';
 import { VisitFormPage, VisitPickPet } from './screens/VisitForm';
 import { IntakeFormPage } from './screens/IntakeForm';
 import { Appointments } from './screens/Appointments';
@@ -75,6 +76,8 @@ export function App({ firstRun }: { firstRun: boolean }) {
           <Route path="pets/:id/print" element={<PetSummaryPrint />} />
           <Route path="pets/:id/certificate" element={<VaccinationCertificate />} />
           <Route path="pets/:id/health-record" element={<HealthRecordPrint />} />
+          <Route path="pets/:id/blank-report" element={<BlankReportPrint />} />
+          <Route path="reports/blank" element={<BlankReportPrint />} />
           <Route path="pets/:id/tag" element={<PetTag />} />
           <Route path="lost-found" element={<LostFound />} />
           <Route path="pets/:id/labs/:date" element={<LabReportPrint />} />
