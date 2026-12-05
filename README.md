@@ -128,6 +128,7 @@ Staff how-to (one A4 page each in Arabic and English): `docs/how-to/Animal-Care-
 | `#/owners`, `#/owners/new` | 2 Owners: search/filter, add/edit, duplicate-phone warning, call/WhatsApp |
 | `#/owners/:id` | 3 Owner detail: pets (deceased greyed), open invoices, balance |
 | `#/pets/:id?tab=timeline\|vaccinations\|weight\|files` | 4 Pet record + print summary |
+| `#/pets/:id/blank-report`, `#/reports/blank` | 4a Blank clinical report to fill in by hand (2 pages, A5 or scaled up on A4): from the pet's Print & forms menu with its details (or Blank), or fully blank from the dashboard |
 | `#/pets/:id/visits/new`, `#/visits/:id/edit` | 5 Visit: prescriptions, vaccinations (auto next-due), follow-up appointment, local draft |
 | `#/appointments?view=day\|week` | 6 Appointments: create/reschedule, done → new visit, no-show, overlap warning |
 | `#/invoices`, `#/invoices/:id`, `#/invoices/:id/print` | 7 Invoices: price-list lines, discount, cash/InstaPay/card payments, A5 receipt |

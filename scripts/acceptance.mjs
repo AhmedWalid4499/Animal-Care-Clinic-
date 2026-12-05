@@ -9,7 +9,8 @@
 //  3. one-click Excel export and CSV zip: one sheet/file per table, row counts equal the database
 //  4. backup file → change data → restore → the change is gone and counts equal the backup
 //  5. import of a generated owners/pets sheet: created + merged + skipped rows add up to the sheet's row count
-//  6. A5 receipt and pet summary rendered to PDF: one A5 page each
+//  6. A5 receipt and pet summary rendered to PDF: one A5 page each; blank clinical report (with the pet's details and
+//     fully blank): two pages each on A5 and on A4
 //  7. Arabic RTL pass over every screen at laptop and phone width: dir=rtl and no sideways scrolling
 //  8. relaunch: data persisted and the daily backup copy exists
 import { createRequire } from 'node:module';
@@ -394,6 +395,15 @@ async function pdfOf(hash, name, size = 'A5', sel) {
   check('lab-request-print', 'The lab request (the clinic\'s whole test list) prints on one A4 page', lr.pages === 1 && lr.a4, `lab-request-A4.pdf: ${lr.pages} page, ${lr.size}`);
   const c = await pdfOf(`#/pets/${pet}/report`, 'case-report-A4.pdf', 'A4');
   check('case-report', 'The case report prints on A4 with the owner, the history and the diagnoses', c.pages >= 1 && c.a4 && (await win.locator('.case-report').innerText()).includes('AC-'), `case-report-A4.pdf: ${c.pages} page(s), ${c.size}`);
+  // Blank clinical report (5 Dec 2026): a paper form, two pages whether the paper is A5 or A4 (scaled up).
+  const ba5 = await pdfOf(`#/pets/${pet}/blank-report`, 'blank-report-pet-A5.pdf', 'A5', '.sheet.blank');
+  const filledName = (await win.locator('.sheet.blank.p1 table.pt').innerText()).includes('Luna');
+  const ba4 = await pdfOf(`#/pets/${pet}/blank-report`, 'blank-report-pet-A4.pdf', 'A4', '.sheet.blank');
+  const be5 = await pdfOf('#/reports/blank', 'blank-report-A5.pdf', 'A5', '.sheet.blank');
+  const be4 = await pdfOf('#/reports/blank', 'blank-report-A4.pdf', 'A4', '.sheet.blank');
+  check('blank-report', 'The blank clinical report prints on two pages, on A5 and on A4, with the pet\'s details or fully blank',
+    filledName && [ba5, be5].every((r) => r.pages === 2 && r.a5) && [ba4, be4].every((r) => r.pages === 2 && r.a4),
+    `with the pet (name on the form: ${filledName ? 'yes' : 'no'}): A5 ${ba5.pages} pages, A4 ${ba4.pages} pages; fully blank: A5 ${be5.pages} pages, A4 ${be4.pages} pages`);
 
   // "Save As PDF" on every printed document: the save dialog suggests "<client> - <pet> - <document>.pdf" and the saved
   // file has the document's page size (A5, A4, or the health record's A4 landscape).
@@ -456,7 +466,7 @@ async function pdfOf(hash, name, size = 'A5', sel) {
     ['case-report', `#/pets/${petId}/report`], ['xray-request', `#/pets/${petId}/xray-request`],
     ['lab-request', `#/pets/${petId}/lab-request`], ['pet-requests', `#/pets/${petId}?tab=requests`],
     ['lost-found', '#/lost-found'], ['pet-exam', `#/pets/${petId}?tab=exam`], ['pet-tag', `#/pets/${petId}/tag`], ['health-record', `#/pets/${petId}/health-record`], ['prescription-print', `#/visits/${visitId}/prescription`], ['owner-card', `#/owners/${ownerId}/card`],
-    ['pet-summary', `#/pets/${petId}/print`], ['visit-pick', '#/visits/new'], ['visit-new', `#/pets/${petId}/visits/new`], ['visit-edit', `#/visits/${visitId}/edit`],
+    ['pet-summary', `#/pets/${petId}/print`], ['pet-blank-report', `#/pets/${petId}/blank-report`], ['blank-report', '#/reports/blank'], ['visit-pick', '#/visits/new'], ['visit-new', `#/pets/${petId}/visits/new`], ['visit-edit', `#/visits/${visitId}/edit`],
     ['appointments-day', '#/appointments?view=day'], ['appointments-week', '#/appointments?view=week'], ['invoices', '#/invoices'], ['invoice-new', '#/invoices/new'],
     ['invoice-detail', `#/invoices/${invId}`], ['invoice-print', `#/invoices/${invId}/print`],
     ['settings-clinic', '#/settings?tab=clinic'], ['settings-prices', '#/prices'], ['settings-vaccines', '#/stock/vaccines'],

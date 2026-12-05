@@ -154,6 +154,7 @@ export function Dashboard() {
         {canIntake && <Quick primary={!canVisit} icon="clipboard" label={t('nav.intake')} onClick={() => nav('/intake/new')} />}
         <Quick icon="calendar" label={t('dashboard.book')} onClick={() => nav(`/appointments?view=day&date=${d}&new=1`)} />
         <Quick icon="users" label={t('dashboard.newOwner')} onClick={() => nav('/owners/new')} />
+        <Quick icon="file" label={t('blankReport.button')} onClick={() => nav('/reports/blank')} />
       </nav>
 
       <section className="section attention">

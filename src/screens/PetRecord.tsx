@@ -60,6 +60,7 @@ export function PetRecord() {
             { icon: 'print', label: t('petRecord.printSummary'), onClick: () => nav(`/pets/${id}/print`) },
             { icon: 'print', label: t('certificate.button'), onClick: () => nav(`/pets/${id}/certificate`) },
             { icon: 'print', label: t('healthRecord.button'), onClick: () => nav(`/pets/${id}/health-record`) },
+            ...(pet.status === 'ACTIVE' ? [{ icon: 'file', label: t('blankReport.button'), onClick: () => nav(`/pets/${id}/blank-report`) }] : []),
             { icon: 'qr', label: t('tag.button'), onClick: () => nav(`/pets/${id}/tag`) },
             ...(canVisit ? [
               { icon: 'file', label: t('docs.reportButton'), onClick: () => nav(`/pets/${id}/report`) },
