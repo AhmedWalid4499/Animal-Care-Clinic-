@@ -5,7 +5,7 @@
 //  * timestamps are ISO-8601 text; dates-only (date_of_birth) are 'YYYY-MM-DD';
 //  * vaccine_types.species is a comma-separated list ('DOG,CAT') instead of a Postgres array;
 //  * attachments keep the file bytes in attachment_blobs so one .sqlite file is the whole backup.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 const species = `'DOG','CAT','BIRD','RABBIT','REPTILE','OTHER'`;
 const visitType = `'CHECKUP','VACCINATION','SURGERY','EMERGENCY','FOLLOW_UP','OTHER'`;
@@ -22,6 +22,23 @@ const visitIntake = `stage TEXT NOT NULL DEFAULT 'DONE' CHECK (stage IN ('WAITIN
   intake_at TEXT`;
 const ts = `created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+
+// Working hours (v6, 15 Dec 2026): JSON array of 7 entries, index = day of the week (0 = Sunday), each
+// {"open":"09:00","close":"22:00"} or null when the clinic is closed that day. NULL = every day 09:00–22:00.
+// "How to use" videos (v6): the rows sync like any table; the video files never enter this database (sql.js keeps
+// the whole file in memory): the desktop app keeps them in data/videos/, the clinic server on its volume.
+const helpVideos = `CREATE TABLE help_videos (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL CHECK (category IN ('APP','LAB')),
+  title TEXT NOT NULL,
+  description TEXT,
+  file_name TEXT NOT NULL,
+  mime_type TEXT,
+  size_bytes INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ARCHIVED')),
+  uploaded_by TEXT REFERENCES users(id),
+  ${ts}
+);`;
 
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -222,8 +239,11 @@ CREATE TABLE clinic_settings (
   currency TEXT NOT NULL DEFAULT 'EGP',
   locale_default TEXT NOT NULL DEFAULT 'ar',
   receipt_footer TEXT,
+  working_hours TEXT,
   ${ts}
 );
+
+${helpVideos}
 
 -- Cloud sync (docs/CLOUD-PLAN.md). Triggers (src/sync/local.ts) record every write here while sync is on.
 CREATE TABLE sync_outbox (
@@ -284,13 +304,18 @@ export const MIGRATIONS: Record<number, string> = {
   `,
   // v5 (5 Nov 2026, Phase 2): each queued change remembers who made it, so it is sent under that person's sign-in.
   5: `ALTER TABLE sync_outbox ADD COLUMN user_id TEXT;`,
+  // v6 (15 Dec 2026, change request): the Admin sets the working days and hours; "How to use" videos.
+  6: `
+    ALTER TABLE clinic_settings ADD COLUMN working_hours TEXT;
+    ${helpVideos}
+  `,
 };
 
 /** Tables included in the one-click export, in dependency order. */
 export const EXPORT_TABLES = [
   'clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations',
-  'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'audit_log',
+  'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'help_videos', 'audit_log',
 ] as const;
 
-/** Tables shared through the clinic server: every export table. attachment_blobs (file bytes) sync separately. */
+/** Tables shared through the clinic server: every export table. attachment_blobs and video files sync separately. */
 export const SYNC_TABLES: readonly string[] = EXPORT_TABLES;

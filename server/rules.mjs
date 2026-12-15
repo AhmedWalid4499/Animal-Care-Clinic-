@@ -3,7 +3,7 @@
 // ASSISTANT front desk, read-only visits.
 import { DELETABLE, SYNC_TABLES } from './tables.mjs';
 
-const ADMIN_ONLY = new Set(['users', 'clinic_settings', 'price_items', 'vaccine_types']);
+const ADMIN_ONLY = new Set(['users', 'clinic_settings', 'price_items', 'vaccine_types', 'help_videos']);
 const CLINICAL = new Set(['visits', 'prescriptions', 'vaccinations']);
 // An assistant may mark a due vaccination as reminded (the WhatsApp "Remind" button), nothing else clinical.
 const ASSISTANT_VACCINATION_COLS = new Set(['reminder_sent_at', 'updated_at']);

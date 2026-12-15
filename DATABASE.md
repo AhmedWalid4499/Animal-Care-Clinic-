@@ -36,7 +36,8 @@ users (clinic staff) ──< visits.vet_id, invoices.created_by
 | **invoices** | owner_id → owners, pet_id? → pets, visit_id? → visits, number (sequential, e.g. INV-2026-0001), issued_at, subtotal, discount, total, status `UNPAID \| PARTIAL \| PAID \| VOID`, created_by → users, notes | Totals recomputed from items. `status` derived from payments. |
 | **invoice_items** | invoice_id → invoices, price_item_id? → price_items, description, qty, unit_price, line_total | Copy name and price at creation (price list may change later). |
 | **payments** | invoice_id → invoices, amount, method `CASH \| INSTAPAY \| CARD \| OTHER`, paid_at, received_by → users, reference | Sum of payments vs total → invoice status. |
-| **clinic_settings** | single row: name_en, name_ar, logo_url, phone, whatsapp, address, currency (EGP), locale_default, receipt_footer | Loaded once per request. |
+| **clinic_settings** | single row: name_en, name_ar, logo_url, phone, whatsapp, address, currency (EGP), locale_default, receipt_footer, working_hours (v6) | Loaded once per request. `working_hours` = JSON array of 7 days indexed like `Date.getDay()` (0 = Sunday), each `{"open":"HH:MM","close":"HH:MM"}` or `null` (closed); `close` `00:00` = midnight; column NULL = every day 09:00–22:00. Appointments warn outside these hours, they never block. |
+| **help_videos** (v6) | category `APP \| LAB`, title, description, file_name, mime_type, size_bytes, status `ACTIVE \| ARCHIVED`, uploaded_by → users | The **How to use** tab. Admin only. The video itself is a file (desktop `data/videos`, server volume `videos/`), never in the database. Replacing a file = new row, old one archived. |
 | **audit_log** | user_id, table_name, record_id, action `CREATE \| UPDATE \| DELETE \| LOGIN`, diff (jsonb), at | Who changed what. Append-only. |
 
 ## Indexes worth creating on day one

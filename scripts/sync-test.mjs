@@ -769,6 +769,104 @@ await step('phase4: files', async () => {
     `300 KB X-ray from laptop A: on the server volume, same bytes: ${onVolume === xray.sha}; downloaded on laptop B in the background: ${!!onB.v}; opened on B, same bytes: ${openedSha === xray.sha}`);
 });
 
+// ---------------------------------------------------------------- change request 15 Dec 2026: working hours, "How to use" videos
+const sampleVideo = path.resolve('scripts/fixtures/sample-video.mp4');
+let video = null;
+/** Load a <video>, seek to 3 s; resolves with what happened. */
+const playAndSeek = (loc) => loc.evaluate((v) => new Promise((resolve) => {
+  const seek = () => {
+    v.addEventListener('seeked', () => resolve({ duration: v.duration, at: v.currentTime }), { once: true });
+    v.currentTime = 3;
+  };
+  if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
+  v.addEventListener('error', () => resolve({ error: v.error && v.error.code }), { once: true });
+  setTimeout(() => resolve({ timeout: true, readyState: v.readyState }), 10_000);
+}));
+const played = (r) => r.duration > 3.5 && Math.abs(r.at - 3) < 0.5;
+
+await step('working hours sync', async () => {
+  // The Admin closes Fridays on laptop A; laptop B's appointments know it.
+  await go(A, '#/settings?tab=hours');
+  await A.win.locator('.hours-row').last().getByRole('checkbox').uncheck(); // Friday (the week starts on Saturday)
+  await A.win.locator('.actionbar .btn.primary').click();
+  const onServer = await until(async () => {
+    const r = (await pool.query("SELECT data->>'working_hours' w FROM rows WHERE tbl = 'clinic_settings' AND NOT deleted")).rows[0];
+    return r?.w && JSON.parse(r.w)[5] === null ? r.w : null;
+  }, 10_000, 200);
+  const onB = await until(async () => {
+    const r = localState(B.dataDir, 'SELECT working_hours FROM clinic_settings')[0];
+    return r?.[0] && r[0] === onServer.v;
+  }, 15_000, 300);
+  const friday = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  await go(B, `#/appointments?view=day&date=${friday}`);
+  const closedNote = await B.win.locator('.day-open.warn, .note.warn').count();
+  await B.win.screenshot({ path: path.join(out, 'B-friday-closed.png') });
+  check('hours', 'Working days and hours set by the Admin on one laptop apply on the other',
+    !!onServer.v && !!onB.v && closedNote > 0,
+    `Friday closed on laptop A → on the server: ${!!onServer.v}; on laptop B ${onB.v ? `${Math.round(onB.ms / 1000)} s later` : 'NOT within 15 s'}; laptop B's Friday appointments say the clinic is closed: ${closedNote > 0}`);
+});
+
+await step('how to use: videos', async () => {
+  // The Admin adds a lab video on laptop A: it goes to the server's volume, laptop B keeps a copy and plays it,
+  // a phone streams it from the server (with seeking), and an Assistant cannot replace it.
+  await A.app.evaluate(({ dialog }, p) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+  }, sampleVideo);
+  await go(A, '#/how-to');
+  await A.win.locator('.section', { hasText: /المعمل|The lab/ }).locator('.empty .btn').click();
+  await A.win.locator('.dialog .btn', { hasText: /اختيار فيديو|Choose video/ }).click();
+  await A.win.waitForSelector('.dialog >> text=sample-video.mp4');
+  await A.win.locator('.dialog input[type=text]').fill('Running a blood test');
+  await A.win.locator('.dialog footer .btn.primary').click();
+  await A.win.waitForSelector('.dialog', { state: 'detached', timeout: 15_000 });
+  const want = sha(fs.readFileSync(sampleVideo));
+  const row = await until(async () => (await pool.query("SELECT id, clinic_id FROM rows WHERE tbl = 'help_videos' AND NOT deleted AND data->>'title' = 'Running a blood test'")).rows[0], 10_000, 200);
+  video = row.v;
+  const volFile = () => path.join(filesDirNow, 'videos', video.clinic_id, video.id);
+  const onVolume = await until(async () => fs.existsSync(volFile()) && sha(fs.readFileSync(volFile())) === want, 20_000, 300);
+  const onB = await until(async () => {
+    const f = fs.readdirSync(path.join(B.dataDir, 'videos')).find((n) => n.startsWith(video.id) && !n.endsWith('.part'));
+    return f && sha(fs.readFileSync(path.join(B.dataDir, 'videos', f))) === want;
+  }, 30_000, 500);
+  await go(B, '#/how-to');
+  const onBPlays = await playAndSeek(B.win.locator('.section', { hasText: /المعمل|The lab/ }).locator('video'));
+  await B.win.screenshot({ path: path.join(out, 'B-how-to.png') });
+
+  // A phone: the web app streams the video from the server.
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(SERVER);
+  await page.waitForSelector('form button.signin');
+  await page.locator('input[type=email]').fill(ADMIN.email);
+  await page.locator('input[type=password]').fill(ADMIN.password);
+  await page.locator('form button.signin').click();
+  await page.waitForSelector('.searchbox', { timeout: 30_000 });
+  await page.evaluate(() => (location.hash = '#/how-to'));
+  const v = page.locator('.section', { hasText: /المعمل|The lab/ }).locator('video');
+  await v.waitFor({ timeout: 15_000 });
+  const onPhone = await playAndSeek(v);
+  await page.screenshot({ path: path.join(out, 'phone-how-to.png') });
+  await browser.close();
+
+  // The server directly: ranges for seeking, sign-in required, the Admin alone replaces a video.
+  const url = `${SERVER}/api/videos/${video.id}`;
+  const part = await fetch(url, { headers: { Authorization: `Bearer ${tokens.admin}`, Range: 'bytes=100-199' } });
+  const partBytes = Buffer.from(await part.arrayBuffer());
+  const anon = (await fetch(url)).status;
+  const desk = (await api('/api/login', { email: 'desk@test.local', password: 'Desk-own-2026', deviceId: 'test-desk-videos' })).body.token;
+  const deskPut = (await fetch(url, { method: 'PUT', headers: { Authorization: `Bearer ${desk}` }, body: Buffer.from('not a video') })).status;
+  const deskRow = (await api('/api/sync/push', { changes: [{ tbl: 'help_videos', id: crypto.randomUUID(), op: 'upsert', at: nowIso(), cols: { category: 'APP', title: 'sneaky', file_name: 'x.mp4', status: 'ACTIVE', created_at: nowIso(), updated_at: nowIso() } }] }, desk)).body;
+  const stillSame = sha(fs.readFileSync(volFile())) === want;
+  check('videos', '"How to use": a video the Admin adds on one laptop plays on the other laptop and on a phone; only the Admin can add or replace one',
+    !!onVolume.v && !!onB.v && played(onBPlays) && played(onPhone) && part.status === 206 && partBytes.length === 100 && anon === 401 && deskPut === 403 && deskRow.rejected?.length === 1 && stillSame,
+    `on the server volume, same bytes: ${!!onVolume.v}; copy kept on laptop B ${onB.v ? `${Math.round(onB.ms / 1000)} s later` : 'NOT within 30 s'}, plays and seeks there: ${JSON.stringify(onBPlays)}; phone streams it and seeks: ${JSON.stringify(onPhone)}; byte range → ${part.status} (${partBytes.length} bytes); without sign-in → ${anon}; Assistant replacing the file → ${deskPut}, adding a video record → rejected: ${deskRow.rejected?.length === 1}`);
+});
+
 let backupRows = 0;
 await step('phase4: nightly backup', async () => {
   const r = await api('/api/backup/run', {}, tokens.admin);
@@ -827,6 +925,31 @@ await step('phase4: restore', async () => {
   check('restore', 'Restore tested (SCOPE §7.7): a new server is rebuilt from the off-site backup; laptops give back the work done since, and stay signed in',
     restored === backupRows && lostOnServer && !!back.v && !!file.v && !!same.v && login === 200 && stillSignedIn === 2,
     `database and volume replaced by empty ones; server rebuilt from the bucket with ${restored} records (backup had ${backupRows}; ${before} before the disaster) in ${Math.round((Date.now() - t0) / 1000)} s; the owner added after the backup came back from laptop A: ${!!back.v}; the X-ray restored from the bucket: ${!!file.v}; laptops identical again: ${!!same.v}; Admin sign-in → ${login}; laptops still signed in: ${stillSignedIn}/2`);
+});
+
+await step('videos after restore', async () => {
+  // Videos are not in the nightly backup: after the volume is lost, the laptops send their copies back.
+  // Then the Admin removes the video, and every copy goes.
+  const want = sha(fs.readFileSync(sampleVideo));
+  const volFile = () => path.join(filesDirNow, 'videos', video.clinic_id, video.id);
+  const back = await until(async () => {
+    await A.win.locator('.sync-badge').click().catch(() => {});
+    return fs.existsSync(volFile()) && sha(fs.readFileSync(volFile())) === want;
+  }, 60_000, 1000);
+  await go(A, '#/how-to');
+  await A.win.locator('.video-card button.ghost').first().click(); // edit
+  await A.win.locator('.dialog > footer .btn.danger').first().click(); // Remove
+  await A.win.locator('.dialog .dialog footer .btn.danger').click(); // are you sure?
+  await A.win.waitForSelector('.dialog', { state: 'detached', timeout: 10_000 });
+  const gone = await until(async () => {
+    await fetch(`${SERVER}/api/videos`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
+    const onB = fs.readdirSync(path.join(B.dataDir, 'videos')).some((n) => n.startsWith(video.id));
+    const onA = fs.readdirSync(path.join(A.dataDir, 'videos')).some((n) => n.startsWith(video.id));
+    return !fs.existsSync(volFile()) && !onA && !onB;
+  }, 30_000, 500);
+  check('videos-restore', 'After a restore the laptops give the videos back to the server; a video the Admin removes goes from every device',
+    !!back.v && !!gone.v,
+    `the video was back on the new volume ${back.v ? `${Math.round(back.ms / 1000)} s after the restore check` : 'NOT within 60 s'}; removed by the Admin → gone from the server and both laptops: ${!!gone.v}`);
 });
 
 await step('phase4: phone install', async () => {

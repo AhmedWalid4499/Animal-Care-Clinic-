@@ -13,6 +13,7 @@ import { applyChanges, bootstrapRows, pullSince } from './sync.mjs';
 import { sendPush, setupPush } from './notify.mjs';
 import { backupStatus, dump, restore, runBackup, scheduleBackups } from './backup.mjs';
 import { MAX_FILE, fileBytes, readBody, saveFile, storageInfo, validFileId } from './files.mjs';
+import { MAX_VIDEO, hasVideo, pruneVideos, saveVideo, sendVideo, videoSizes } from './videos.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
@@ -100,7 +101,7 @@ function send(res, status, body, headers = {}) {
 }
 // The desktop app calls from file:// (origin "null") and the web app from its own origin; auth is a bearer
 // token, never a cookie, so allowing any origin does not expose a session.
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS', 'Access-Control-Expose-Headers': 'X-Server-Time' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range', 'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, OPTIONS', 'Access-Control-Expose-Headers': 'X-Server-Time, Content-Range, Accept-Ranges, Content-Length' };
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -285,6 +286,35 @@ async function api(req, res, url) {
       return res.end(bytes);
     }
   }
+  // "How to use" videos: which files the server has, upload (streamed to the volume), and playback with seeking.
+  // The record (help_videos, Admin only) comes first through sync. Only the Admin may replace a file; anyone signed in
+  // may send a video's first copy (an Admin's video added offline on a laptop someone else signs in to later).
+  if (p === '/api/videos' && req.method === 'GET') {
+    const active = new Set((await pool.query(
+      "SELECT id FROM rows WHERE clinic_id = $1 AND tbl = 'help_videos' AND NOT deleted AND data->>'status' = 'ACTIVE'", [s.clinicId],
+    )).rows.map((r) => r.id));
+    pruneVideos(s.clinicId, active);
+    const videos = Object.fromEntries(Object.entries(videoSizes(s.clinicId)).filter(([id]) => active.has(id)));
+    return send(res, 200, { videos, max: MAX_VIDEO });
+  }
+  const vm = /^\/api\/videos\/([^/]+)$/.exec(p);
+  if (vm) {
+    const id = decodeURIComponent(vm[1]);
+    if (!validFileId(id)) return send(res, 400, { error: 'bad video id' });
+    const row = (await pool.query("SELECT data, deleted FROM rows WHERE clinic_id = $1 AND tbl = 'help_videos' AND id = $2", [s.clinicId, id])).rows[0];
+    const active = !!row && !row.deleted && row.data.status === 'ACTIVE';
+    if (req.method === 'PUT') {
+      if (!active) return send(res, 409, { error: 'send the video record first' });
+      if (s.user.role !== 'ADMIN' && hasVideo(s.clinicId, id)) return send(res, 403, { error: 'admins only' });
+      const size = await saveVideo(s.clinicId, id, req);
+      broadcast(s.clinicId, { type: 'videos', id }, s.deviceId); // other devices can fetch it now
+      return send(res, 200, { ok: true, size });
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (!active || !hasVideo(s.clinicId, id)) return send(res, 404, { error: 'video not on the server (yet)' });
+      return sendVideo(req, res, s.clinicId, id, row.data.mime_type, { 'X-Server-Time': new Date().toISOString(), ...cors });
+    }
+  }
   // Backups (Phase 4): status, "Back up now", and a copy to keep (Admin only).
   if (p.startsWith('/api/backup/')) {
     if (s.user.role !== 'ADMIN') return send(res, 403, { error: 'admins only' });
@@ -362,6 +392,9 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'server error' });
   }
 });
+
+// A video upload from a slow clinic connection can take many minutes; Node ends requests after 5 by default.
+server.requestTimeout = 2 * 60 * 60 * 1000;
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', async (req, socket, head) => {

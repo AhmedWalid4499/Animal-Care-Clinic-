@@ -26,6 +26,7 @@ export function Layout() {
     { to: '/owners', icon: 'users', label: t('nav.owners') },
     { to: '/appointments', icon: 'calendar', label: t('nav.appointments') },
     { to: '/invoices', icon: 'receipt', label: t('nav.invoices') },
+    { to: '/how-to', icon: 'help', label: t('nav.howto') },
     ...(isAdmin ? [{ to: '/settings', icon: 'settings', label: t('nav.settings') }] : []),
   ];
   const clinicName = locale === 'ar' ? settings.name_ar : settings.name_en;

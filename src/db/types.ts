@@ -74,4 +74,12 @@ export interface Payment {
 export interface ClinicSettings {
   id: 1; name_en: string; name_ar: string; logo_url: string | null; phone: string | null; whatsapp: string | null;
   address: string | null; currency: string; locale_default: Locale; receipt_footer: string | null;
+  /** JSON, see src/lib/hours.ts. null = every day 09:00–22:00. */
+  working_hours: string | null;
+}
+export const VIDEO_CATEGORIES = ['APP', 'LAB'] as const;
+export type VideoCategory = (typeof VIDEO_CATEGORIES)[number];
+export interface HelpVideo {
+  id: string; category: VideoCategory; title: string; description: string | null; file_name: string; mime_type: string | null;
+  size_bytes: number | null; status: 'ACTIVE' | 'ARCHIVED'; uploaded_by: string | null; created_at: string; updated_at: string;
 }

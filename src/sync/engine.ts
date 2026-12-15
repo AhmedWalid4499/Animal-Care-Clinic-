@@ -72,6 +72,16 @@ export function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   return call<T>(path, init);
 }
 export const isOnlineLinked = () => getState('enabled') === '1' && !!currentToken();
+/** The signed-in person's server token, for requests the app makes outside call() (video files). */
+export const sessionToken = (): string | null => (getState('enabled') === '1' ? currentToken() : null);
+/** Run after every successful sync (e.g. move video files once their records are on the server). */
+const syncedHandlers = new Set<() => void>();
+export function onSynced(h: () => void) {
+  syncedHandlers.add(h);
+  return () => {
+    syncedHandlers.delete(h);
+  };
+}
 export const currentUserId = () => userId;
 
 // The device clock can be wrong; the server's clock decides which of two edits is later. Measured on every reply.
@@ -401,6 +411,7 @@ export async function syncNow(): Promise<void> {
     }
     setStatus({ state: 'synced', lastSync: new Date().toISOString(), waitingFor: waitingNames(), ...(failedRows ? { error: `${failedRows} change(s) could not be stored by the server; trying again later` } : {}) });
     void syncFiles();
+    syncedHandlers.forEach((h) => h());
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 401) deviceRevoked(); else setStatus({ state: err.status === 0 ? 'offline' : 'error', error: err.message });

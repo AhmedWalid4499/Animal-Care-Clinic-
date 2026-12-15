@@ -29,7 +29,7 @@ fs.mkdirSync(path.join(out, 'rtl'), { recursive: true });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-acc-data-'));
 const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-acc-export-'));
 const dbFile = path.join(dataDir, 'clinic.sqlite');
-const TABLES = ['clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations', 'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'audit_log'];
+const TABLES = ['clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations', 'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'help_videos', 'audit_log'];
 const SQL = await initSqlJs();
 
 const results = [];
@@ -221,7 +221,7 @@ await flushWait();
     return n !== c[t];
   });
   check('S8-export-xlsx', 'Excel export in one click: one sheet per table, every row', fs.readdirSync(exportDir).length === before + 1 && mismatches.length === 0 && wb.SheetNames.length === TABLES.length,
-    `${path.basename(xlsxFile)} written with no dialog; ${wb.SheetNames.length} sheets; ${mismatches.length ? `count mismatch: ${mismatches.join(', ')}` : 'row counts match the database for all 15 tables'}`);
+    `${path.basename(xlsxFile)} written with no dialog; ${wb.SheetNames.length} sheets; ${mismatches.length ? `count mismatch: ${mismatches.join(', ')}` : `row counts match the database for all ${TABLES.length} tables`}`);
   await win.getByRole('button', { name: /Export as CSV/ }).click();
   const zipFile = await waitForFile(exportDir, /-csv\.zip$/);
   const files = unzipSync(new Uint8Array(fs.readFileSync(zipFile)));
@@ -360,6 +360,7 @@ async function pdfOf(hash, name) {
     ['invoice-detail', `#/invoices/${invId}`], ['invoice-print', `#/invoices/${invId}/print`],
     ['settings-clinic', '#/settings?tab=clinic'], ['settings-prices', '#/settings?tab=prices'], ['settings-vaccines', '#/settings?tab=vaccines'],
     ['settings-users', '#/settings?tab=users'], ['settings-data', '#/settings?tab=data'],
+    ['settings-hours', '#/settings?tab=hours'], ['how-to', '#/how-to'],
   ];
   const problems = [];
   for (const [w, h, tag] of [[1366, 860, 'laptop'], [390, 844, 'phone']]) {
@@ -406,6 +407,9 @@ await app.close();
   // Version 0.1 visits had no pre-diagnosis columns (schema v4).
   db.run('DROP INDEX IF EXISTS visits_stage');
   for (const c of ['stage', 'urgency', 'history', 'heart_rate', 'resp_rate', 'intake_notes', 'intake_by', 'intake_at']) db.run(`ALTER TABLE visits DROP COLUMN ${c}`);
+  // Version 0.1 had no working hours and no "How to use" videos (schema v6).
+  db.run('DROP TABLE help_videos');
+  db.run('ALTER TABLE clinic_settings DROP COLUMN working_hours');
   db.run('DROP TABLE sync_outbox');
   db.run('DROP TABLE sync_state');
   db.run("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
@@ -424,8 +428,11 @@ const afterRelaunch = counts(openDbFile());
     const ver = db2.exec("SELECT value FROM meta WHERE key = 'schema_version'")[0].values[0][0];
     const roles = db2.exec('SELECT role, COUNT(*) FROM users GROUP BY role')[0].values.map((r) => `${r[0]}×${r[1]}`).join(', ');
     const settingsLink = await win.locator('.nav a[href="#/settings"]').count();
-    check('upgrade-roles', 'Updating from version 0.1 turns the Vet into an Admin and keeps every user', ver === '5' && !roles.includes('VET') && roles.includes('ADMIN') && settingsLink === 1,
-      `schema ${ver}; roles now ${roles}; the former Vet still has Settings: ${settingsLink ? 'yes' : 'no'}`);
+    // Schema 6 (working hours, "How to use" videos) is there too.
+    const v6 = db2.exec("SELECT COUNT(*) FROM pragma_table_info('clinic_settings') WHERE name = 'working_hours'")[0].values[0][0] === 1 &&
+      db2.exec("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'help_videos'")[0].values[0][0] === 1;
+    check('upgrade-roles', 'Updating from version 0.1 turns the Vet into an Admin and keeps every user', ver === '6' && v6 && !roles.includes('VET') && roles.includes('ADMIN') && settingsLink === 1,
+      `schema ${ver} (working hours and videos added: ${v6 ? 'yes' : 'NO'}); roles now ${roles}; the former Vet still has Settings: ${settingsLink ? 'yes' : 'no'}`);
   }
   check('upgrade', 'Updating an older install adds the clinic logo and details', loginLogo && sideLogo && String(row[0]).startsWith('data:image/png') && row[1] === '01227007428' && row[2] === 'Giza · الجيزة' && row[3] === 'Where pets are people · شكراً لثقتكم',
     `0.1-style database (no logo, phone, address) reopened: logo on login ${loginLogo ? 'shown' : 'MISSING'}, in the sidebar ${sideLogo ? 'shown' : 'MISSING'}; stored logo ${String(row[0]).slice(0, 22)}…; phone ${row[1]}; address ${row[2]}; receipt footer "${row[3]}"`);

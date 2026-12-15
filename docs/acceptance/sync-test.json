@@ -3,7 +3,7 @@
     "id": "tables",
     "criterion": "Server and devices sync the same tables",
     "pass": true,
-    "evidence": "15 tables"
+    "evidence": "16 tables"
   },
   {
     "id": "bootstrap",
@@ -21,13 +21,13 @@
     "id": "live-ab",
     "criterion": "A change on one laptop appears on the other within 2 s",
     "pass": true,
-    "evidence": "new owner visible on laptop B after 570 ms"
+    "evidence": "new owner visible on laptop B after 600 ms"
   },
   {
     "id": "live-ba",
     "criterion": "And back the other way",
     "pass": true,
-    "evidence": "visible on laptop A after 573 ms"
+    "evidence": "visible on laptop A after 547 ms"
   },
   {
     "id": "users",
@@ -63,19 +63,19 @@
     "id": "notify-live",
     "criterion": "An assistant books an appointment: the doctor and the admin are notified at once, the assistant is not",
     "pass": true,
-    "evidence": "doctor's bell after 162 ms: \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الجمعة، 6 نوفمبر 1:00 م\"; admin's bell: yes; assistant notified about own booking: 0"
+    "evidence": "doctor's bell after 122 ms: \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الأربعاء، 16 ديسمبر 9:00 ص\"; admin's bell: yes; assistant notified about own booking: 0"
   },
   {
     "id": "notify-push",
     "criterion": "The same booking is pushed to the doctor’s phone even with the app closed (encrypted, signed); dead phones are forgotten",
     "pass": true,
-    "evidence": "push decrypted on the \"phone\": موعد — \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الجمعة، 6 نوفمبر، 3:00 م\" → /#/appointments?view=day&date=2026-11-06&open=1ae1ac88-72c0-4673-96ea-7c0e3ead0fd9; signed: true; uninstalled phone removed: yes"
+    "evidence": "push decrypted on the \"phone\": موعد — \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الأربعاء، 16 ديسمبر، 11:00 ص\" → /#/appointments?view=day&date=2026-12-16&open=078ac1e5-fc26-4d23-94f7-9cc0a1156d05; signed: true; uninstalled phone removed: yes"
   },
   {
     "id": "notify-tray",
     "criterion": "Closing the window keeps the app in the tray; a change still raises a system notification that opens the appointment",
     "pass": true,
-    "evidence": "after X: 1 window, visible=false; system notification: موعد — \"Reception غيّر موعد Kiwi إلى الجمعة، 6 نوفمبر 2:00 م\"; clicked → window visible=true, #/appointments?view=day&date=2026-11-06, appointment open: true"
+    "evidence": "after X: 1 window, visible=false; system notification: موعد — \"Reception غيّر موعد Kiwi إلى الأربعاء، 16 ديسمبر 10:00 ص\"; clicked → window visible=true, #/appointments?view=day&date=2026-12-16, appointment open: true"
   },
   {
     "id": "notify-conflict",
@@ -93,7 +93,7 @@
     "id": "notify-visit",
     "criterion": "A visit recorded for a pet booked today tells the front desk; other visits do not",
     "pass": true,
-    "evidence": "assistant notified about visits for: بندق (booked today: بندق, walk-in: Max)"
+    "evidence": "assistant notified about visits for: بندق (booked today: بندق, walk-in: Bella)"
   },
   {
     "id": "notify-read",
@@ -111,25 +111,25 @@
     "id": "password-reset",
     "criterion": "The Admin resets a password: the old one stops working, the person is signed out everywhere and must choose a new one",
     "pass": true,
-    "evidence": "temporary password qdy3-xzvw; old session signed out: true; old password → 401; temporary password → 200, must choose a new one: 1"
+    "evidence": "temporary password 4h2h-ev7m; old session signed out: true; old password → 401; temporary password → 200, must choose a new one: 1"
   },
   {
     "id": "devices-10",
     "criterion": "Ten more devices sync the same records at once, and all appear in Settings → Devices",
     "pass": true,
-    "evidence": "each of the 10 devices sees 10/10/10/10/10/10/10/10/10/10 of the 10 new owners (97 ms for all pushes and pulls); laptop A shows them: true; devices listed: 16"
+    "evidence": "each of the 10 devices sees 10/10/10/10/10/10/10/10/10/10 of the 10 new owners (47 ms for all pushes and pulls); laptop A shows them: true; devices listed: 16"
   },
   {
     "id": "device-revoke",
     "criterion": "The Admin signs out a lost laptop: it goes back to the sign-in screen at once and needs the password again",
     "pass": true,
-    "evidence": "laptop B back at sign-in after 230 ms with \"سجّل المدير خروج هذا الجهاز. سجّل الدخول مرة أخرى.\"; signed in again with the password: true"
+    "evidence": "laptop B back at sign-in after 203 ms with \"سجّل المدير خروج هذا الجهاز. سجّل الدخول مرة أخرى.\"; signed in again with the password: true"
   },
   {
     "id": "offline-both",
     "criterion": "Both laptops work with no internet; after reconnecting they end with the same data (Phase 2 \"done when\")",
     "pass": true,
-    "evidence": "laptops A and B identical in all 13 tables after 3 s; owner X: phone from A + address from B (both kept); owner Y notes: \"Note from laptop B (later)\" (the later edit); offline invoices TMP-294e-MW3KSN21 / TMP-118b-MW3KSNDN got real numbers, none left temporary, no duplicates"
+    "evidence": "laptops A and B identical in all 13 tables after 3 s; owner X: phone from A + address from B (both kept); owner Y notes: \"Note from laptop B (later)\" (the later edit); offline invoices TMP-6ce5-MXOHZAVW / TMP-0508-MXOHZB7K got real numbers, none left temporary, no duplicates"
   },
   {
     "id": "offline-author",
@@ -153,13 +153,13 @@
     "id": "clock",
     "criterion": "A device clock set in the future cannot win every edit; devices are told the server time to correct their own",
     "pass": true,
-    "evidence": "stored edit time capped (2026-11-05T13:23:59), so the later edit won: \"a normal later edit\"; server time sent to devices: 2026-11-05T13:22:59.286Z"
+    "evidence": "stored edit time capped (2026-12-15T09:28:02), so the later edit won: \"a normal later edit\"; server time sent to devices: 2026-12-15T09:27:02.475Z"
   },
   {
     "id": "web-offline",
     "criterion": "The phone / browser app opens without a connection and shows the clinic’s records",
     "pass": true,
-    "evidence": "with the server unreachable the app reopened in 1323 ms, signed in, 19 owners listed"
+    "evidence": "with the server unreachable the app reopened in 1054 ms, signed in, 19 owners listed"
   },
   {
     "id": "files",
@@ -168,16 +168,34 @@
     "evidence": "300 KB X-ray from laptop A: on the server volume, same bytes: true; downloaded on laptop B in the background: true; opened on B, same bytes: true"
   },
   {
+    "id": "hours",
+    "criterion": "Working days and hours set by the Admin on one laptop apply on the other",
+    "pass": true,
+    "evidence": "Friday closed on laptop A → on the server: true; on laptop B 0 s later; laptop B's Friday appointments say the clinic is closed: true"
+  },
+  {
+    "id": "videos",
+    "criterion": "\"How to use\": a video the Admin adds on one laptop plays on the other laptop and on a phone; only the Admin can add or replace one",
+    "pass": true,
+    "evidence": "on the server volume, same bytes: true; copy kept on laptop B 0 s later, plays and seeks there: {\"duration\":4,\"at\":3}; phone streams it and seeks: {\"duration\":4,\"at\":3}; byte range → 206 (100 bytes); without sign-in → 401; Assistant replacing the file → 403, adding a video record → rejected: true"
+  },
+  {
     "id": "backup",
     "criterion": "The nightly backup copies every record off-site (and the files once), keeps one on the volume, and the Admin can download one",
     "pass": true,
-    "evidence": "backup of 2026-11-05: 202 of 202 records in the off-site bucket (signed requests), the X-ray copied too: true; volume copies: db-2026-11-05.json.gz; Admin download holds 202 records; an Assistant asking for a backup → 403"
+    "evidence": "backup of 2026-12-15: 206 of 206 records in the off-site bucket (signed requests), the X-ray copied too: true; volume copies: db-2026-12-15.json.gz; Admin download holds 206 records; an Assistant asking for a backup → 403"
   },
   {
     "id": "restore",
     "criterion": "Restore tested (SCOPE §7.7): a new server is rebuilt from the off-site backup; laptops give back the work done since, and stay signed in",
     "pass": true,
-    "evidence": "database and volume replaced by empty ones; server rebuilt from the bucket with 202 records (backup had 202; 204 before the disaster) in 2 s; the owner added after the backup came back from laptop A: true; the X-ray restored from the bucket: true; laptops identical again: true; Admin sign-in → 200; laptops still signed in: 2/2"
+    "evidence": "database and volume replaced by empty ones; server rebuilt from the bucket with 206 records (backup had 206; 208 before the disaster) in 2 s; the owner added after the backup came back from laptop A: true; the X-ray restored from the bucket: true; laptops identical again: true; Admin sign-in → 200; laptops still signed in: 2/2"
+  },
+  {
+    "id": "videos-restore",
+    "criterion": "After a restore the laptops give the videos back to the server; a video the Admin removes goes from every device",
+    "pass": true,
+    "evidence": "the video was back on the new volume 0 s after the restore check; removed by the Admin → gone from the server and both laptops: true"
   },
   {
     "id": "install",

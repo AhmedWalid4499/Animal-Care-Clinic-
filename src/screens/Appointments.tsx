@@ -9,12 +9,23 @@ import { addDays, fromLocalInput, startOfDayIso, startOfWeek, toLocalInput, toda
 import { Dialog, Field, Icon, PetPicker, StatusBadge, WaButton, speciesEmoji } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { VISIT_TYPES, type VisitType } from '../db/types';
+import { clock, hourRows, hoursOn, parseHours, span, suggestTime, weekdayName, withinHours, type DayHours, type WeekHours } from '../lib/hours';
+import { parseDateStr } from '../lib/dates';
 
-const OPEN_HOUR = 9;
-const CLOSE_HOUR = 22;
+/** The clinic's working hours (Settings → Working hours), re-read when the Admin changes them. */
+export function useWorkingHours(): WeekHours {
+  const settings = useQuery(getSettings);
+  return useMemo(() => parseHours(settings.working_hours), [settings.working_hours]);
+}
+/** '09:00 – 22:00' in the user's language; closing 00:00 reads as midnight. */
+export function useHoursLabel() {
+  const { t, fmt } = useApp();
+  return (d: DayHours) => `${clock(fmt.time, d.open)} – ${d.close === '00:00' ? t('hours.midnight') : clock(fmt.time, d.close)}`;
+}
 
 export function Appointments() {
   const { t, fmt } = useApp();
+  const hours = useWorkingHours();
   const [sp, setSp] = useSearchParams();
   const view = (sp.get('view') as 'day' | 'week') || 'day';
   const date = sp.get('date') || today();
@@ -38,7 +49,7 @@ export function Appointments() {
   return (
     <div className="page">
       <PageHead title={t('appointments.title')}>
-        <button className="btn primary" onClick={() => setEditing({ at: `${date}T${String(Math.max(OPEN_HOUR, new Date().getHours() + 1)).padStart(2, '0')}:00` })}>
+        <button className="btn primary" onClick={() => setEditing({ at: suggestTime(hours, date) })}>
           <Icon name="plus" /> {t('appointments.new')}
         </button>
       </PageHead>
@@ -55,17 +66,19 @@ export function Appointments() {
       </div>
 
       {view === 'day' ? (
-        <DayView date={date} rows={rows} onOpen={(id) => setEditing({ id })} onNew={(at) => setEditing({ at })} />
+        <DayView date={date} rows={rows} hours={hours} onOpen={(id) => setEditing({ id })} onNew={(at) => setEditing({ at })} />
       ) : (
         <div className="week">
           {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((d) => {
             const list = rows.filter((a) => toLocalInput(a.scheduled_at).slice(0, 10) === d);
+            const open = hoursOn(hours, d);
             return (
-              <div key={d} className={`day ${d === today() ? 'today' : ''}`}>
+              <div key={d} className={`day ${d === today() ? 'today' : ''} ${open ? '' : 'closed'}`}>
                 <h3 onClick={() => nav({ view: 'day', date: d })}>
                   <span>{fmt.weekday(d)}</span>
                   <span className="faint">{list.filter((a) => a.status === 'SCHEDULED').length || ''}</span>
                 </h3>
+                <div className="day-hours">{open ? <HoursText d={open} /> : t('hours.closed')}</div>
                 {list.map((a) => (
                   <button key={a.id} className={`chip ${a.status}`} onClick={() => setEditing({ id: a.id })}>
                     <b>{fmt.time(a.scheduled_at)} · {a.pet_name}</b>
@@ -83,20 +96,36 @@ export function Appointments() {
   );
 }
 
-function DayView({ date, rows, onOpen, onNew }: { date: string; rows: ApptRow[]; onOpen: (id: string) => void; onNew: (at: string) => void }) {
-  const { t, fmt } = useApp();
-  const hours = Array.from({ length: CLOSE_HOUR - OPEN_HOUR }, (_, i) => OPEN_HOUR + i);
+function HoursText({ d }: { d: DayHours }) {
+  return <span className="num">{useHoursLabel()(d)}</span>;
+}
+
+function DayView({ date, rows, hours, onOpen, onNew }: { date: string; rows: ApptRow[]; hours: WeekHours; onOpen: (id: string) => void; onNew: (at: string) => void }) {
+  const { t, fmt, locale } = useApp();
+  const open = hoursOn(hours, date);
+  const opening = open ? span(open) : null;
+  const rowsOfDay = hourRows(hours, date);
   const byHour = (h: number) => rows.filter((a) => new Date(a.scheduled_at).getHours() === h);
-  const outside = rows.filter((a) => {
-    const h = new Date(a.scheduled_at).getHours();
-    return h < OPEN_HOUR || h >= CLOSE_HOUR;
-  });
+  const outside = rows.filter((a) => !rowsOfDay.includes(new Date(a.scheduled_at).getHours()));
+  // An hour row is inside the working hours if any part of it is.
+  const working = (h: number) => !!opening && h * 60 < opening.to && (h + 1) * 60 > opening.from;
+  // Clicking an empty row books at the start of that hour, or at opening time if the clinic opens later in the hour.
+  const startOf = (h: number) => {
+    const m = opening && h * 60 < opening.from && (h + 1) * 60 > opening.from ? opening.from : h * 60;
+    return `${date}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
   return (
+    <>
+      {open ? (
+        <p className="faint small day-open">{t('hours.openOn', { day: weekdayName(locale, parseDateStr(date).getDay()) })} <HoursText d={open} /></p>
+      ) : (
+        <p className="note warn">{t('hours.closedOn', { day: weekdayName(locale, parseDateStr(date).getDay()) })}</p>
+      )}
     <div className="slots">
-      {[...outside.length ? [-1] : [], ...hours].map((h) => {
+      {[...outside.length ? [-1] : [], ...rowsOfDay].map((h) => {
         const list = h === -1 ? outside : byHour(h);
         return (
-          <div key={h} className={`slot ${list.length ? '' : 'add'}`} onClick={() => !list.length && h >= 0 && onNew(`${date}T${String(h).padStart(2, '0')}:00`)}>
+          <div key={h} className={`slot ${list.length ? '' : 'add'} ${h >= 0 && !working(h) ? 'off' : ''}`} onClick={() => !list.length && h >= 0 && onNew(startOf(h))}>
             <div className="h">{h >= 0 ? `${String(h).padStart(2, '0')}:00` : '•'}</div>
             <div className="c">
               {list.map((a) => (
@@ -117,6 +146,7 @@ function DayView({ date, rows, onOpen, onNew }: { date: string; rows: ApptRow[];
       })}
       {rows.length === 0 && <p className="faint small" style={{ marginTop: 8 }}>{t('appointments.empty')}</p>}
     </div>
+    </>
   );
 }
 
@@ -125,6 +155,8 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
   const navigate = useNavigate();
   const existing = useQuery(() => (id ? getAppointment(id) : undefined), [id]);
   const settings = useQuery(getSettings);
+  const hours = useWorkingHours();
+  const hoursLabel = useHoursLabel();
   const initialPet = useMemo<PetOption | null>(() => {
     if (!existing) return null;
     const p = getPet(existing.pet_id)!;
@@ -136,8 +168,18 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
   const [type, setType] = useState<VisitType>(existing?.type ?? 'CHECKUP');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [overlap, setOverlap] = useState<ApptRow[] | null>(null);
+  const [outsideAsk, setOutsideAsk] = useState(false);
   const clinic = locale === 'ar' ? settings.name_ar : settings.name_en;
   const locked = existing && existing.status !== 'SCHEDULED';
+  // Outside the working hours: said under the time as it is picked, and asked once more on Save. An existing
+  // appointment is only questioned when its time or length changes (hours may have changed since it was booked).
+  const moved = !existing || when !== toLocalInput(existing.scheduled_at) || duration !== existing.duration_min;
+  const whenValid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(when);
+  const outside = !locked && moved && whenValid && !withinHours(hours, when, duration);
+  const dayHours = whenValid ? hoursOn(hours, when.slice(0, 10)) : null;
+  const outsideText = !outside ? null : dayHours
+    ? t('hours.outsideHours', { day: weekdayName(locale, parseDateStr(when).getDay()), hours: hoursLabel(dayHours) })
+    : t('hours.closedOn', { day: weekdayName(locale, parseDateStr(when).getDay()) });
 
   const doSave = () => {
     saveAppointment({ pet_id: pet!.id, scheduled_at: fromLocalInput(when), duration_min: duration, type, notes }, id);
@@ -147,8 +189,10 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
   const save = () => {
     if (!pet || !when) return;
     const o = overlappingAppointments(fromLocalInput(when), duration, id);
-    if (o.length) setOverlap(o);
-    else doSave();
+    if (o.length || outside) {
+      setOverlap(o.length ? o : null);
+      setOutsideAsk(outside);
+    } else doSave();
   };
   const status = (s: 'DONE' | 'NO_SHOW' | 'CANCELLED' | 'SCHEDULED') => {
     if (!id) return;
@@ -205,10 +249,11 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
         </Field>
         <div className="grid g2">
           <Field label={t('appointments.when')}>
-            <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} disabled={!!locked} required />
+            <input type="datetime-local" value={when} onChange={(e) => { setWhen(e.target.value); setOutsideAsk(false); setOverlap(null); }} disabled={!!locked} required />
+            {outsideText && <small className="warn-text">{outsideText}</small>}
           </Field>
           <Field label={t('appointments.duration')}>
-            <select value={duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={!!locked}>
+            <select value={duration} onChange={(e) => { setDuration(Number(e.target.value)); setOutsideAsk(false); setOverlap(null); }} disabled={!!locked}>
               {[10, 15, 20, 30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </Field>
@@ -221,12 +266,13 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
             <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!!locked} />
           </Field>
         </div>
-        {overlap && (
+        {(overlap || outsideAsk) && (
           <div className="note warn">
-            <b>{t('appointments.overlapTitle')}</b>
-            <div>{t('appointments.overlapBody', { list: overlap.map((o) => `${fmt.time(o.scheduled_at)} ${o.pet_name}`).join(', ') })}</div>
+            {outsideAsk && <><b>{t('hours.outsideTitle')}</b><div>{outsideText}</div></>}
+            {overlap && <><b>{t('appointments.overlapTitle')}</b>
+            <div>{t('appointments.overlapBody', { list: overlap.map((o) => `${fmt.time(o.scheduled_at)} ${o.pet_name}`).join(', ') })}</div></>}
             <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn sm" onClick={() => setOverlap(null)}>{t('appointments.reschedule')}</button>
+              <button className="btn sm" onClick={() => { setOverlap(null); setOutsideAsk(false); }}>{t('appointments.reschedule')}</button>
               <button className="btn sm primary" onClick={doSave}>{t('common.saveAnyway')}</button>
             </div>
           </div>

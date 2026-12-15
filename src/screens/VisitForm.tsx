@@ -8,6 +8,8 @@ import { PageHead } from '../components/Layout';
 import { VISIT_TYPES, type VisitType } from '../db/types';
 import type { PetOption } from '../db/repo';
 import { IntakeEditor, num, type IntakeDraft } from './IntakeForm';
+import { useHoursLabel, useWorkingHours } from './Appointments';
+import { hoursOn, onWorkingTime, weekdayName, withinHours } from '../lib/hours';
 
 /** /visits/new — choose the pet first (dashboard "New visit" button). */
 export function VisitPickPet({ intake }: { intake?: boolean }) {
@@ -90,6 +92,17 @@ export function VisitFormPage() {
   const [f, setF] = useState<Form>(draft ? { ...initial, ...draft } : initial);
   const [restored, setRestored] = useState(!!draft);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const { locale } = useApp();
+  const hours = useWorkingHours();
+  const hoursLabel = useHoursLabel();
+  // The follow-up becomes an appointment: say so if it falls outside the working hours (it can still be saved).
+  const followUpOutside = useMemo(() => {
+    const v = f.follow_up_at;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) || withinHours(hours, v, 20)) return null;
+    const day = weekdayName(locale, new Date(`${v.slice(0, 10)}T00:00`).getDay());
+    const d = hoursOn(hours, v.slice(0, 10));
+    return d ? t('hours.outsideHours', { day, hours: hoursLabel(d) }) : t('hours.closedOn', { day });
+  }, [f.follow_up_at, hours, hoursLabel, locale, t]);
 
   // Offline-tolerant draft: every change is kept locally until the visit is saved.
   useEffect(() => {
@@ -265,10 +278,12 @@ export function VisitFormPage() {
           <div className="grid g2">
             <Field label={t('visits.followUp')} hint={t('visits.followUpHint')} optional>
               <input type="datetime-local" value={f.follow_up_at} min={f.visited_at} onChange={(e) => set('follow_up_at', e.target.value)} />
+              {followUpOutside && <small className="warn-text">{followUpOutside}</small>}
             </Field>
             <div className="row" style={{ alignItems: 'flex-end' }}>
+              {/* +N days lands on a working day, inside the hours (a closed day moves to the next open one). */}
               {[7, 14, 30].map((d) => (
-                <button type="button" key={d} className="btn sm" onClick={() => set('follow_up_at', `${addDays(localDateOf(fromLocalInput(f.visited_at)), d)}T${f.visited_at.slice(11, 16) || '10:00'}`)}>
+                <button type="button" key={d} className="btn sm" onClick={() => set('follow_up_at', onWorkingTime(hours, `${addDays(localDateOf(fromLocalInput(f.visited_at)), d)}T${f.visited_at.slice(11, 16) || '10:00'}`))}>
                   +{d} {t('common.days')}
                 </button>
               ))}

@@ -20,8 +20,9 @@ import { InviteDialog } from '../components/Account';
 import { DevicesTab } from '../components/Devices';
 import { serverUrl } from '../sync/engine';
 import { PRICE_CATEGORIES, ROLES, SPECIES, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
+import { WEEK_ORDER, anyOpenDay, clock, parseHours, span, stringifyHours, validDay, weekdayName, type DayHours, type WeekHours } from '../lib/hours';
 
-type Tab = 'clinic' | 'prices' | 'vaccines' | 'users' | 'devices' | 'data';
+type Tab = 'clinic' | 'hours' | 'prices' | 'vaccines' | 'users' | 'devices' | 'data';
 
 export function Settings() {
   const { t } = useApp();
@@ -31,12 +32,13 @@ export function Settings() {
     <div className="page">
       <PageHead title={t('settings.title')} />
       <div className="tabs" style={{ marginTop: -18, marginBottom: 18 }}>
-        {(['clinic', 'prices', 'vaccines', 'users', ...(serverUrl() ? ['devices'] : []), 'data'] as Tab[]).map((k) => (
+        {(['clinic', 'hours', 'prices', 'vaccines', 'users', ...(serverUrl() ? ['devices'] : []), 'data'] as Tab[]).map((k) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>{t(`settings.${k}`)}</button>
         ))}
       </div>
       <div key={tab} className="tab-enter">
         {tab === 'clinic' && <ClinicTab />}
+        {tab === 'hours' && <HoursTab />}
         {tab === 'prices' && <PricesTab />}
         {tab === 'vaccines' && <VaccinesTab />}
         {tab === 'users' && <UsersTab />}
@@ -84,6 +86,70 @@ function ClinicTab() {
         </Field>
       </div>
       <div className="actionbar"><button className="btn primary">{t('common.save')}</button></div>
+    </form>
+  );
+}
+
+/** Working days and hours (Admin). Appointments use them; booking outside them asks first. */
+function HoursTab() {
+  const { t, toast, locale, fmt } = useApp();
+  const s = useQuery(getSettings);
+  const [w, setW] = useState<WeekHours>(() => parseHours(s.working_hours));
+  const setDay = (day: number, v: DayHours | null) => setW(w.map((d, i) => (i === day ? v : d)));
+  // A day switched on takes the hours of the nearest open day before it (in the Saturday-first week).
+  const hoursBefore = (day: number): DayHours => {
+    const order = WEEK_ORDER.slice(0, WEEK_ORDER.indexOf(day)).reverse().concat(WEEK_ORDER.slice(WEEK_ORDER.indexOf(day) + 1));
+    const from = order.map((d) => w[d]).find((d): d is DayHours => !!d && validDay(d));
+    return from ? { ...from } : { open: '09:00', close: '22:00' };
+  };
+  const first = WEEK_ORDER.map((d) => w[d]).find((d): d is DayHours => !!d);
+  const bad = w.some((d) => d && !validDay(d));
+  const summary = (d: DayHours) => `${clock(fmt.time, d.open)} – ${d.close === '00:00' ? t('hours.midnight') : clock(fmt.time, d.close)} · ${t('hours.length', { h: fmt.num((span(d).to - span(d).from) / 60) })}`;
+  return (
+    <form
+      style={{ maxWidth: 720 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (bad) return;
+        saveSettings({ working_hours: stringifyHours(w) });
+        toast(t('app.saved'));
+      }}
+    >
+      <p className="muted small" style={{ marginTop: 0 }}>{t('hours.hint')}</p>
+      <div className="hours">
+        {WEEK_ORDER.map((day) => {
+          const d = w[day];
+          return (
+            <div key={day} className={`hours-row ${d ? '' : 'closed'}`}>
+              <b className="day">{weekdayName(locale, day)}</b>
+              <label className="check">
+                <input type="checkbox" checked={!!d} onChange={(e) => setDay(day, e.target.checked ? hoursBefore(day) : null)} />
+                {d ? t('hours.openDay') : t('hours.closed')}
+              </label>
+              {d && (
+                <div className="times">
+                  <label className="field">
+                    <span>{t('hours.from')}</span>
+                    <input type="time" value={d.open} step={900} required onChange={(e) => setDay(day, { ...d, open: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>{t('hours.to')}</span>
+                    <input type="time" value={d.close} step={900} required onChange={(e) => setDay(day, { ...d, close: e.target.value })} />
+                  </label>
+                </div>
+              )}
+              {d && (validDay(d) ? <span className="faint small">{summary(d)}</span> : <span className="err small">{t('hours.closeAfterOpen')}</span>)}
+            </div>
+          );
+        })}
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button type="button" className="btn sm" disabled={!first || !validDay(first)} onClick={() => first && setW(w.map((d) => (d ? { ...first } : null)))}>
+          {t('hours.sameForAll')}
+        </button>
+      </div>
+      {!anyOpenDay(w) && <p className="note warn" style={{ marginTop: 12 }}>{t('hours.noneOpen')}</p>}
+      <div className="actionbar"><button className="btn primary" disabled={bad}>{t('common.save')}</button></div>
     </form>
   );
 }

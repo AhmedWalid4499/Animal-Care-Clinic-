@@ -6,6 +6,8 @@ import { addDays, daysBetween, startOfDayIso, today } from '../lib/dates';
 import { Badge, Icon, StatusBadge, WaButton, speciesEmoji } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { QueueSection } from './IntakeForm';
+import { useHoursLabel, useWorkingHours } from './Appointments';
+import { hoursOn } from '../lib/hours';
 
 export function Dashboard() {
   const { t, fmt, canVisit, locale } = useApp();
@@ -18,10 +20,12 @@ export function Dashboard() {
   const counts = useQuery(dashboardCounts);
   const settings = useQuery(getSettings);
   const clinic = locale === 'ar' ? settings.name_ar : settings.name_en;
+  const hoursToday = hoursOn(useWorkingHours(), d);
+  const hoursLabel = useHoursLabel();
 
   return (
     <div className="page">
-      <PageHead title={`${t('dashboard.title')} · ${fmt.weekday(d)}`} sub={t('dashboard.stats', counts)}>
+      <PageHead title={`${t('dashboard.title')} · ${fmt.weekday(d)}`} sub={`${t('dashboard.stats', counts)} · ${hoursToday ? t('hours.openToday', { hours: hoursLabel(hoursToday) }) : t('hours.closedToday')}`}>
         {canVisit && (
           <>
             <button className="btn" onClick={() => nav('/intake/new')}>

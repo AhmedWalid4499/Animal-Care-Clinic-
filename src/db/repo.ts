@@ -3,8 +3,8 @@ import bcrypt from 'bcryptjs';
 import { all, audit, get, insert, nowIso, run, tx, update, uuid } from './core';
 import { addDays, today, toDateStr } from '../lib/dates';
 import type {
-  Appointment, ApptStatus, Attachment, AttachmentKind, ClinicSettings, Invoice, InvoiceItem, InvoiceStatus, Owner,
-  Payment, PaymentMethod, Pet, PetStatus, Prescription, PriceItem, Role, Urgency, User, VaccineType, Vaccination, Visit, VisitStage, VisitType,
+  Appointment, ApptStatus, Attachment, AttachmentKind, ClinicSettings, HelpVideo, Invoice, InvoiceItem, InvoiceStatus, Owner,
+  Payment, PaymentMethod, Pet, PetStatus, Prescription, PriceItem, Role, Urgency, User, VaccineType, Vaccination, VideoCategory, Visit, VisitStage, VisitType,
 } from './types';
 
 const like = (q: string) => `%${q.trim().toLowerCase()}%`;
@@ -69,7 +69,7 @@ export function saveUser(d: { name: string; email: string; role: Role; locale: '
 // ---------------------------------------------------------------- settings & catalogues
 const EMPTY_SETTINGS: ClinicSettings = {
   id: 1, name_en: 'Animal Care Clinic', name_ar: 'عيادة رعاية الحيوان', logo_url: null, phone: null, whatsapp: null,
-  address: null, currency: 'EGP', locale_default: 'ar', receipt_footer: null,
+  address: null, currency: 'EGP', locale_default: 'ar', receipt_footer: null, working_hours: null,
 };
 /** Clinic settings; a device that has not downloaded its clinic yet gets neutral defaults. */
 export const getSettings = () => get<ClinicSettings>('SELECT * FROM clinic_settings WHERE id = 1') ?? EMPTY_SETTINGS;
@@ -408,6 +408,37 @@ export function addAttachment(petId: string, file: { name: string; bytes: Uint8A
 }
 export const getAttachmentBytes = (id: string) =>
   get<{ data: Uint8Array }>('SELECT data FROM attachment_blobs WHERE attachment_id = ?', [id])?.data;
+
+// ---------------------------------------------------------------- "How to use" videos (Admin adds, everyone watches)
+// Only the description of each video is in the database; the file is kept beside it (src/lib/videos.ts).
+export const listHelpVideos = (includeArchived = false) =>
+  all<HelpVideo>(`SELECT * FROM help_videos ${includeArchived ? '' : "WHERE status = 'ACTIVE'"} ORDER BY created_at, title`);
+export const getHelpVideo = (id: string) => get<HelpVideo>('SELECT * FROM help_videos WHERE id = ?', [id]);
+export function addHelpVideo(d: { id: string; category: VideoCategory; title: string; description: string; file_name: string; mime_type: string; size_bytes: number }, userId: string | null) {
+  return tx(() => insert('help_videos', {
+    id: d.id, category: d.category, title: d.title.trim(), description: blank(d.description), file_name: d.file_name,
+    mime_type: d.mime_type || null, size_bytes: d.size_bytes, status: 'ACTIVE', uploaded_by: userId,
+  }));
+}
+export function updateHelpVideo(id: string, d: { category: VideoCategory; title: string; description: string }) {
+  tx(() => update('help_videos', id, { category: d.category, title: d.title.trim(), description: blank(d.description) }));
+}
+/** A new file for a video: a new record in the old one's place (devices fetch files by id), the old one archived. */
+export function replaceHelpVideo(oldId: string, d: { id: string; category: VideoCategory; title: string; description: string; file_name: string; mime_type: string; size_bytes: number }, userId: string | null) {
+  return tx(() => {
+    const old = getHelpVideo(oldId);
+    insert('help_videos', {
+      id: d.id, category: d.category, title: d.title.trim(), description: blank(d.description), file_name: d.file_name,
+      mime_type: d.mime_type || null, size_bytes: d.size_bytes, status: 'ACTIVE', uploaded_by: userId, ...(old ? { created_at: old.created_at } : {}),
+    });
+    update('help_videos', oldId, { status: 'ARCHIVED' });
+    return d.id;
+  });
+}
+/** Videos are taken off the list, not deleted (the row stays; each device then frees the file's space). */
+export function archiveHelpVideo(id: string) {
+  tx(() => update('help_videos', id, { status: 'ARCHIVED' }));
+}
 
 // ---------------------------------------------------------------- appointments
 export interface ApptRow extends Appointment { pet_name: string; species: string; owner_name: string; phone: string; whatsapp: string | null }

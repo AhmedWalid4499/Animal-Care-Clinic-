@@ -1,10 +1,13 @@
 // Electron main process — Animal Care Clinic desktop app (Windows and macOS, same code).
 // Owns the disk: the SQLite database file, daily backups, file save/open dialogs.
 // The renderer (React) never touches Node; it talks to this file through electron/preload.cjs.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification, protocol } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const crypto = require('node:crypto');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const updater = require('./updater.cjs');
 
 const isSmoke = process.argv.includes('--smoke');
@@ -18,12 +21,17 @@ const dataDir = process.env.CLINIC_DATA_DIR || path.join(app.getPath('userData')
 if (process.env.CLINIC_DATA_DIR) app.setPath('userData', path.join(dataDir, 'profile'));
 const dbPath = path.join(dataDir, 'clinic.sqlite');
 const backupDir = path.join(dataDir, 'backups');
+// "How to use" videos: one file per video (<id>.<ext>), never inside the database (see src/lib/videos.ts).
+const videoDir = path.join(dataDir, 'videos');
 // One-click exports land here (Documents\Animal Care Clinic\Exports) without a save dialog.
 const exportDir = process.env.CLINIC_EXPORT_DIR || path.join(app.getPath('documents'), 'Animal Care Clinic', 'Exports');
 const KEEP_BACKUPS = 14;
 
 // Day-first date pickers (dd/mm/yyyy) regardless of the system display language.
 app.commandLine.appendSwitch('lang', 'en-GB');
+
+// clinic-video://v/<id> plays a video from the videos folder, with seeking (HTTP ranges). Must be declared before ready.
+protocol.registerSchemesAsPrivileged([{ scheme: 'clinic-video', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 
 function ensureDirs() {
   fs.mkdirSync(backupDir, { recursive: true });
@@ -150,6 +158,72 @@ function createWindow() {
   return win;
 }
 
+// ---- "How to use" videos ---------------------------------------------------------------------
+const VIDEO_ID = /^[A-Za-z0-9-]{8,64}$/;
+const VIDEO_EXTS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', 'avi'];
+// Chromium plays H.264 .mov/.m4v files when told they are MP4.
+const VIDEO_MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg', avi: 'video/x-msvideo' };
+const videoExt = (name) => {
+  const e = path.extname(String(name || '')).slice(1).toLowerCase();
+  return VIDEO_EXTS.includes(e) ? e : 'mp4';
+};
+function videoFile(id) {
+  if (!VIDEO_ID.test(String(id))) return null;
+  if (!fs.existsSync(videoDir)) return null;
+  const f = fs.readdirSync(videoDir).find((n) => n.startsWith(`${id}.`) && !n.endsWith('.part') && VIDEO_EXTS.includes(n.slice(id.length + 1)));
+  return f ? path.join(videoDir, f) : null;
+}
+/** Parse "bytes=a-b" against a size: {start,end} | null (no/invalid range) | 'bad' (unsatisfiable). */
+function byteRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let start;
+  let end;
+  if (m[1]) {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  } else {
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  }
+  return start >= size || start > end ? 'bad' : { start, end };
+}
+function serveVideo(req) {
+  const id = new URL(req.url).pathname.replace(/^\/+/, '');
+  const file = videoFile(id);
+  if (!file) return new Response('not found', { status: 404 });
+  const size = fs.statSync(file).size;
+  const headers = { 'Content-Type': VIDEO_MIME[videoExt(file)], 'Accept-Ranges': 'bytes' };
+  const r = byteRange(req.headers.get('range'), size);
+  if (r === 'bad') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+  if (r) {
+    return new Response(Readable.toWeb(fs.createReadStream(file, r)), {
+      status: 206,
+      headers: { ...headers, 'Content-Range': `bytes ${r.start}-${r.end}/${size}`, 'Content-Length': String(r.end - r.start + 1) },
+    });
+  }
+  return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers: { ...headers, 'Content-Length': String(size) } });
+}
+
+const pickedVideos = new Map(); // handle → path chosen in the file dialog (the renderer never sees or sends a path)
+const videoTransfers = new Set(); // ids being uploaded or downloaded
+function progressReporter(sender, id, dir, total) {
+  let done = 0;
+  let last = 0;
+  return new Transform({
+    transform(chunk, _enc, cb) {
+      done += chunk.length;
+      const now = Date.now();
+      if (now - last > 250 || done === total) {
+        last = now;
+        if (!sender.isDestroyed()) sender.send('video:progress', { id, dir, done, total });
+      }
+      cb(null, chunk);
+    },
+  });
+}
+const validServer = (url) => typeof url === 'string' && /^https?:\/\/[^\s/]+(:\d+)?$/i.test(url);
+
 // ---- IPC -------------------------------------------------------------------------------------
 ipcMain.handle('app:config', () => ({
   seedDemo,
@@ -229,6 +303,80 @@ ipcMain.handle('file:open', async (_e, { name, bytes }) => {
   return err || true;
 });
 
+// Videos: choose a file, keep it in the videos folder, upload it to / download it from the clinic server.
+ipcMain.handle('video:pick', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Video', extensions: VIDEO_EXTS }] });
+  if (canceled || !filePaths[0]) return null;
+  const handle = crypto.randomUUID();
+  pickedVideos.set(handle, filePaths[0]);
+  const ext = videoExt(filePaths[0]);
+  return { handle, name: path.basename(filePaths[0]), size: fs.statSync(filePaths[0]).size, mime: VIDEO_MIME[ext] };
+});
+ipcMain.handle('video:store', async (_e, { id, handle }) => {
+  const src = pickedVideos.get(handle);
+  if (!src || !VIDEO_ID.test(String(id))) return false;
+  fs.mkdirSync(videoDir, { recursive: true });
+  const target = path.join(videoDir, `${id}.${videoExt(src)}`);
+  await fs.promises.copyFile(src, `${target}.part`);
+  fs.renameSync(`${target}.part`, target);
+  pickedVideos.delete(handle);
+  return true;
+});
+ipcMain.handle('video:list', () => {
+  if (!fs.existsSync(videoDir)) return [];
+  return fs.readdirSync(videoDir).filter((n) => !n.endsWith('.part')).map((n) => n.split('.')[0]).filter((id) => VIDEO_ID.test(id));
+});
+ipcMain.handle('video:remove', (_e, id) => {
+  const file = videoFile(id);
+  if (file) fs.rmSync(file, { force: true });
+  return true;
+});
+ipcMain.handle('video:openExternal', async (_e, id) => {
+  const file = videoFile(id);
+  return file ? (await shell.openPath(file)) || true : 'not on this computer';
+});
+ipcMain.handle('video:upload', async (e, { id, url, token }) => {
+  const file = videoFile(id);
+  if (!file || !validServer(url) || typeof token !== 'string' || videoTransfers.has(id)) return { ok: false, status: 0 };
+  videoTransfers.add(id);
+  try {
+    const size = fs.statSync(file).size;
+    const body = fs.createReadStream(file).pipe(progressReporter(e.sender, id, 'up', size));
+    const r = await fetch(`${url}/api/videos/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': VIDEO_MIME[videoExt(file)] },
+      body: Readable.toWeb(body),
+      duplex: 'half',
+    });
+    return { ok: r.ok, status: r.status };
+  } catch (err) {
+    return { ok: false, status: 0, error: String(err && err.message) };
+  } finally {
+    videoTransfers.delete(id);
+  }
+});
+ipcMain.handle('video:download', async (e, { id, name, url, token }) => {
+  if (!VIDEO_ID.test(String(id)) || !validServer(url) || typeof token !== 'string' || videoTransfers.has(id)) return { ok: false, status: 0 };
+  if (videoFile(id)) return { ok: true, status: 200 };
+  videoTransfers.add(id);
+  const target = path.join(videoDir, `${id}.${videoExt(name)}`);
+  try {
+    const r = await fetch(`${url}/api/videos/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok || !r.body) return { ok: false, status: r.status };
+    fs.mkdirSync(videoDir, { recursive: true });
+    const total = Number(r.headers.get('content-length')) || 0;
+    await pipeline(Readable.fromWeb(r.body), progressReporter(e.sender, id, 'down', total), fs.createWriteStream(`${target}.part`));
+    fs.renameSync(`${target}.part`, target);
+    return { ok: true, status: 200 };
+  } catch (err) {
+    fs.rmSync(`${target}.part`, { force: true });
+    return { ok: false, status: 0, error: String(err && err.message) };
+  } finally {
+    videoTransfers.delete(id);
+  }
+});
+
 ipcMain.handle('shell:external', (_e, url) => {
   if (isExternal(url)) shell.openExternal(url);
 });
@@ -268,6 +416,7 @@ if (!app.requestSingleInstanceLock() && !isSmoke) {
   app.whenReady().then(() => {
     ensureDirs();
     dailyBackup();
+    protocol.handle('clinic-video', serveVideo);
     updater.init({ dataDir, dbPath, backupDir, noAutoCheck: isSmoke });
     // Windows: no menu bar. macOS always shows one, and without it ⌘C/⌘V/⌘Z/⌘A/⌘Q stop working.
     Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate(macMenu()) : null);

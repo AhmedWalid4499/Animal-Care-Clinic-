@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-04T12:26:33.661Z",
+  "at": "2026-12-15T09:30:40.589Z",
   "results": [
     {
       "id": "size",
@@ -11,25 +11,25 @@
       "id": "S1-load",
       "criterion": "Dashboard loads in under 1 s with 500 pets",
       "pass": true,
-      "evidence": "sign-in → dashboard 248 ms (includes password check); dashboard re-open 114 / 86 / 83 ms; 173 due-vaccination rows on screen"
+      "evidence": "sign-in → dashboard 258 ms (includes password check); dashboard re-open 110 / 53 / 53 ms; 24 due-vaccination rows on screen"
     },
     {
       "id": "S1-search",
       "criterion": "Quick search returns on the 3rd keystroke",
       "pass": true,
-      "evidence": "\"Moh\" 20 ms, 16 hits; \"Lun\" 20 ms, 16 hits; \"011\" 40 ms, 16 hits; \"مشم\" 18 ms, 16 hits"
+      "evidence": "\"Moh\" 20 ms, 16 hits; \"Lun\" 14 ms, 16 hits; \"011\" 31 ms, 16 hits; \"مشم\" 17 ms, 16 hits"
     },
     {
       "id": "S8-export-xlsx",
       "criterion": "Excel export in one click: one sheet per table, every row",
       "pass": true,
-      "evidence": "clinic-export-2026-11-04.xlsx written with no dialog; 15 sheets; row counts match the database for all 15 tables"
+      "evidence": "clinic-export-2026-12-15.xlsx written with no dialog; 16 sheets; row counts match the database for all 16 tables"
     },
     {
       "id": "S7.6-export-csv",
       "criterion": "CSV export in one click: one file per table",
       "pass": true,
-      "evidence": "clinic-export-2026-11-04-csv.zip holds 15 CSV files; row counts match"
+      "evidence": "clinic-export-2026-12-15-csv.zip holds 16 CSV files; row counts match"
     },
     {
       "id": "S7.7-restore",
@@ -65,13 +65,13 @@
       "id": "RTL",
       "criterion": "Arabic right-to-left on every screen, laptop and phone width",
       "pass": true,
-      "evidence": "25 screens × 2 widths: dir=rtl, Arabic labels, no sideways scrolling (screenshots in rtl/)"
+      "evidence": "27 screens × 2 widths: dir=rtl, Arabic labels, no sideways scrolling (screenshots in rtl/)"
     },
     {
       "id": "upgrade-roles",
       "criterion": "Updating from version 0.1 turns the Vet into an Admin and keeps every user",
       "pass": true,
-      "evidence": "schema 2; roles now ADMIN×1, ASSISTANT×1; the former Vet still has Settings: yes"
+      "evidence": "schema 6 (working hours and videos added: yes); roles now ADMIN×1, ASSISTANT×1; the former Vet still has Settings: yes"
     },
     {
       "id": "upgrade",
@@ -101,7 +101,7 @@
       "id": "S7.7-daily",
       "criterion": "Automatic daily backup copy exists",
       "pass": true,
-      "evidence": "clinic-2026-11-04.sqlite in data\\backups (taken when the app is first opened each day; last 14 kept)"
+      "evidence": "clinic-2026-12-15.sqlite in data\\backups (taken when the app is first opened each day; last 14 kept)"
     }
   ]
 }
