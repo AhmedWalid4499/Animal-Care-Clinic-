@@ -6,7 +6,7 @@ import { DELETABLE, SYNC_TABLES } from './tables.mjs';
 // drugs: the dose calculator's list (doses decide what the calculator says), so only the Admin edits it.
 // expenses: the clinic's own spending (rent, salaries…), Admin only like the reports that use it.
 // package_types (the package catalogue and its prices) and suppliers / purchases / supplier payments (schema v22): Admin.
-const ADMIN_ONLY = new Set(['users', 'clinic_settings', 'price_items', 'vaccine_types', 'drugs', 'expenses', 'package_types', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments']);
+const ADMIN_ONLY = new Set(['users', 'clinic_settings', 'price_items', 'vaccine_types', 'drugs', 'expenses', 'package_types', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'help_videos']);
 const CLINICAL = new Set(['visits', 'prescriptions', 'vaccinations', 'treatment_templates', 'lab_results', 'admissions', 'care_tasks', 'test_requests', 'pet_chart_marks']);
 // In-patients: assistants tick a care task done or skipped (with a note), nothing else on the ward.
 const ASSISTANT_TASK_COLS = new Set(['status', 'done_at', 'done_by', 'note', 'updated_at']);

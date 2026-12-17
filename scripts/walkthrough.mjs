@@ -1,7 +1,8 @@
 // End-to-end walkthrough of the desktop app with demo data; saves a screenshot per screen.
 // Usage: npm run build && xvfb-run -a node scripts/walkthrough.mjs [outDir]
 // Exercises the acceptance checklist paths: login (both roles), owner → pet → visit, vaccination due on
-// the dashboard, weight chart, invoice + partial payment + A5 receipt, settings, assistant lockout.
+// the dashboard, weight chart, invoice + partial payment + A5 receipt, settings, assistant lockout, working hours,
+// and the How to use videos.
 import { createRequire } from 'node:module';
 const { _electron: electron } = createRequire(import.meta.url)('playwright'); // pre-installed or local devDependency
 import fs from 'node:fs';
@@ -719,6 +720,104 @@ await step('activity log', async () => {
   await win.keyboard.press('Escape');
 });
 
+// Working hours (change request, 15 Dec 2026): the Admin closes Fridays and shortens Saturdays; Appointments follow.
+const nextDay = (weekday) => {
+  const d = new Date();
+  d.setDate(d.getDate() + ((weekday - d.getDay() + 7) % 7 || 7));
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+await step('working hours', async () => {
+  await go('#/settings?tab=hours');
+  const friday = win.locator('.hours-row', { hasText: 'Friday' });
+  await friday.getByRole('checkbox').uncheck();
+  const saturday = win.locator('.hours-row', { hasText: 'Saturday' });
+  await saturday.locator('input[type=time]').first().fill('10:00');
+  await saturday.locator('input[type=time]').last().fill('18:30');
+  await shot('settings-working-hours');
+  await win.getByRole('button', { name: 'Save', exact: true }).click();
+  await win.waitForTimeout(300);
+  const stored = await win.evaluate(() => document.body.innerText.includes('Closed'));
+  if (!stored) throw new Error('Friday not shown as closed');
+
+  await go(`#/appointments?view=day&date=${nextDay(5)}`);
+  await win.waitForSelector('text=The clinic is closed on Friday');
+  await shot('appointments-closed-day');
+  await go(`#/appointments?view=day&date=${nextDay(6)}`);
+  const firstHour = await win.locator('.slot .h').first().innerText();
+  const lastHour = await win.locator('.slot .h').last().innerText();
+  if (firstHour !== '10:00' || lastHour !== '18:00') throw new Error(`Saturday rows ${firstHour}–${lastHour}, expected 10:00–18:00`);
+  await go(`#/appointments?view=week&date=${nextDay(5)}`);
+  await win.locator('.week .day.closed').first().waitFor();
+  await shot('appointments-week-closed');
+
+  // Booking on a Friday warns, and Save anyway still books it.
+  await go(`#/appointments?view=day&date=${nextDay(5)}`);
+  await win.getByRole('button', { name: 'New appointment' }).click();
+  await win.locator('.dialog input[type=search]').fill('Rocky');
+  await win.locator('.picker button').first().click();
+  await win.locator('.dialog .warn-text', { hasText: 'closed on Friday' }).waitFor();
+  await win.locator('.dialog').getByRole('button', { name: 'Save' }).click();
+  await win.waitForSelector('text=Outside working hours');
+  await shot('appointment-outside-hours');
+  await win.locator('.dialog').getByRole('button', { name: 'Save anyway' }).click();
+  await win.locator('.dialog').waitFor({ state: 'detached' });
+  await win.waitForSelector('.slot .appt');
+});
+
+// "How to use" (change request, 15 Dec 2026): the Admin adds a video; it plays inside the app, and seeking works.
+const sampleVideo = path.resolve('scripts/fixtures/sample-video.mp4');
+await step('how to use: add and play a video', async () => {
+  await go('#/how-to');
+  await win.waitForSelector('text=No videos here yet. Add the first one.');
+  await shot('how-to-empty');
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, sampleVideo);
+  await win.locator('.section', { hasText: 'The lab' }).getByRole('button', { name: 'Add video' }).click();
+  await win.getByRole('button', { name: 'Choose video…' }).click();
+  await win.waitForSelector('text=sample-video.mp4');
+  await win.getByLabel('Title').fill('Running a blood test');
+  await win.getByLabel('What it shows').fill('Sample, centrifuge, analyser, printing the result.');
+  await win.locator('.dialog').getByRole('button', { name: 'Save' }).click();
+  await win.locator('.dialog').waitFor({ state: 'detached' });
+  const video = win.locator('.section', { hasText: 'The lab' }).locator('.video-card:not(.builtin) video');
+  await video.waitFor();
+  const ok = await seekTo(video, 3);
+  if (!(ok.duration > 3.5 && Math.abs(ok.at - 3) < 0.5)) throw new Error(`video did not load/seek: ${JSON.stringify(ok)}`);
+  if (!fs.readdirSync(path.join(dataDir, 'videos')).some((f) => f.endsWith('.mp4'))) throw new Error('video file not kept in data/videos');
+  await shot('how-to-video');
+});
+
+// The lab module guides come with the app (docs/how-to/, clinic-video://builtin/): they play and seek, in either language.
+await step('how to use: built-in lab guide', async () => {
+  const card = win.locator('.video-card.builtin');
+  await card.locator('video').waitFor();
+  const en = await seekTo(card.locator('video'), 120);
+  if (!(en.duration > 200 && Math.abs(en.at - 120) < 1)) throw new Error(`built-in English guide did not load/seek: ${JSON.stringify(en)}`);
+  if (!(await card.locator('video').getAttribute('src')).endsWith('lab-module-guide-en.mp4')) throw new Error('English app did not pick the English guide');
+  await card.getByRole('button', { name: 'العربية' }).click();
+  await win.waitForFunction(() => document.querySelector('.video-card.builtin video')?.getAttribute('src')?.endsWith('lab-module-guide-ar.mp4'));
+  const ar = await seekTo(card.locator('video'), 60);
+  if (!(ar.duration > 200 && Math.abs(ar.at - 60) < 1)) throw new Error(`built-in Arabic guide did not load/seek: ${JSON.stringify(ar)}`);
+  if (await card.getByRole('button', { name: /^Edit/ }).count()) throw new Error('a built-in video can be edited');
+  await shot('how-to-builtin');
+});
+
+/** Load a <video>, seek to `at` seconds; resolves with what happened. */
+function seekTo(video, at) {
+  return video.evaluate((v, at) => new Promise((resolve) => {
+    const done = (r) => resolve(r);
+    const seek = () => {
+      v.addEventListener('seeked', () => done({ duration: v.duration, at: v.currentTime }), { once: true });
+      v.currentTime = at;
+    };
+    if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
+    v.addEventListener('error', () => done({ error: v.error && v.error.code }), { once: true });
+    setTimeout(() => done({ timeout: true, readyState: v.readyState }), 8000);
+  }), at);
+}
+
 await step('dark mode', async () => {
   await go('#/');
   await win.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
@@ -794,11 +893,22 @@ await step('assistant settings: updates and account', async () => {
   await shot('assistant-settings');
 });
 
+await step('assistant watches How to use', async () => {
+  await go('#/how-to');
+  await win.locator('video').first().waitFor();
+  if (await win.getByRole('button', { name: 'Add video' }).count()) throw new Error('assistant can add videos');
+  if (await win.locator('.video-card button[aria-label^="Edit"]').count()) throw new Error('assistant can edit videos');
+  await shot('assistant-how-to');
+});
+
 await step('phone layout', async () => {
   await win.setViewportSize({ width: 390, height: 844 });
   await win.getByRole('button', { name: 'Sign out' }).first().click().catch(() => {});
   await go('#/');
   await shot('phone-dashboard');
+  await go('#/how-to');
+  await win.locator('video').first().waitFor();
+  await shot('phone-how-to');
 });
 
 // Persistence: the database file must exist on disk.

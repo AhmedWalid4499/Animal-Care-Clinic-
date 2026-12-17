@@ -196,6 +196,14 @@ export interface ClinicSettings {
   wa_auto?: number; wa_auto_kinds?: string | null; wa_auto_hour?: number | null;
   /** Public booking page /book for people with no record (schema v25). */
   online_booking?: number;
+  /** JSON, see src/lib/hours.ts (schema v29). null = the published hours in src/lib/clinic-info.json. */
+  working_hours?: string | null;
+}
+export const VIDEO_CATEGORIES = ['APP', 'LAB'] as const;
+export type VideoCategory = (typeof VIDEO_CATEGORIES)[number];
+export interface HelpVideo {
+  id: string; category: VideoCategory; title: string; description: string | null; file_name: string; mime_type: string | null;
+  size_bytes: number | null; status: 'ACTIVE' | 'ARCHIVED'; uploaded_by: string | null; created_at: string; updated_at: string;
 }
 
 // Dose calculator and treatment templates (schema v7).

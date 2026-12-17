@@ -25,6 +25,7 @@ import { Ward } from './screens/Ward';
 import { DrugsPage, PricesPage, TemplatesPage, VaccinesPage } from './components/Sections';
 import { ChatPage } from './screens/Chat';
 import { People } from './screens/People';
+import { HowTo } from './screens/HowTo';
 import { useEffect, type ReactNode } from 'react';
 import { OwnerCardPrint } from './components/OwnerPage';
 import { CaseReport, LabReportPrint, RequestForm } from './screens/Documents';
@@ -115,6 +116,7 @@ export function App({ firstRun }: { firstRun: boolean }) {
           <Route path="chat" element={<ChatPage />} />
           <Route path="chat/:id" element={<ChatPage />} />
           <Route path="people" element={<People />} />
+          <Route path="how-to" element={<HowTo />} />
           <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
           <Route path="account" element={<MySettings />} />
           <Route path="*" element={<Navigate to="/" replace />} />

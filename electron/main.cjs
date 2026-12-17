@@ -1,11 +1,16 @@
 // Electron main process — Animal Care Clinic desktop app (Windows and macOS, same code).
 // Owns the disk: the SQLite database file, daily backups, file save/open dialogs.
 // The renderer (React) never touches Node; it talks to this file through electron/preload.cjs.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, Notification, session, systemPreferences, protocol } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const https = require('node:https');
 const { execFileSync } = require('node:child_process');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const updater = require('./updater.cjs');
 const certs = require('./certs.cjs');
 
@@ -20,12 +25,17 @@ const dataDir = process.env.CLINIC_DATA_DIR || path.join(app.getPath('userData')
 if (process.env.CLINIC_DATA_DIR) app.setPath('userData', path.join(dataDir, 'profile'));
 const dbPath = path.join(dataDir, 'clinic.sqlite');
 const backupDir = path.join(dataDir, 'backups');
+// "How to use" videos: one file per video (<id>.<ext>), never inside the database (see src/lib/videos.ts).
+const videoDir = path.join(dataDir, 'videos');
 // One-click exports land here (Documents\Animal Care Clinic\Exports) without a save dialog.
 const exportDir = process.env.CLINIC_EXPORT_DIR || path.join(app.getPath('documents'), 'Animal Care Clinic', 'Exports');
 const KEEP_BACKUPS = 14;
 
 // Day-first date pickers (dd/mm/yyyy) regardless of the system display language.
 app.commandLine.appendSwitch('lang', 'en-GB');
+
+// clinic-video://v/<id> plays a video from the videos folder, with seeking (HTTP ranges). Must be declared before ready.
+protocol.registerSchemesAsPrivileged([{ scheme: 'clinic-video', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 
 function ensureDirs() {
   fs.mkdirSync(backupDir, { recursive: true });
@@ -199,6 +209,109 @@ function createWindow() {
   return win;
 }
 
+// ---- "How to use" videos ---------------------------------------------------------------------
+const VIDEO_ID = /^[A-Za-z0-9-]{8,64}$/;
+const VIDEO_EXTS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', 'avi'];
+// Chromium plays H.264 .mov/.m4v files when told they are MP4.
+const VIDEO_MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg', avi: 'video/x-msvideo' };
+const videoExt = (name) => {
+  const e = path.extname(String(name || '')).slice(1).toLowerCase();
+  return VIDEO_EXTS.includes(e) ? e : 'mp4';
+};
+function videoFile(id) {
+  if (!VIDEO_ID.test(String(id))) return null;
+  if (!fs.existsSync(videoDir)) return null;
+  const f = fs.readdirSync(videoDir).find((n) => n.startsWith(`${id}.`) && !n.endsWith('.part') && VIDEO_EXTS.includes(n.slice(id.length + 1)));
+  return f ? path.join(videoDir, f) : null;
+}
+/** Parse "bytes=a-b" against a size: {start,end} | null (no/invalid range) | 'bad' (unsatisfiable). */
+function byteRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let start;
+  let end;
+  if (m[1]) {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  } else {
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  }
+  return start >= size || start > end ? 'bad' : { start, end };
+}
+/** What to answer for clinic-video://v/<id>: the whole file, a byte range of it, or an error. */
+// Built-in videos (the lab module guides, docs/how-to/*.mp4): shipped with the app (electron-builder extraResources →
+// resources/how-to), read from the repository when running from source. clinic-video://builtin/<file>.
+const BUILTIN_VIDEO = /^[a-z0-9][a-z0-9-]*\.mp4$/;
+function builtinVideoFile(name) {
+  if (!BUILTIN_VIDEO.test(name)) return null;
+  const dirs = [path.join(process.resourcesPath || '', 'how-to'), path.join(__dirname, '..', 'docs', 'how-to')];
+  for (const d of dirs) if (fs.existsSync(path.join(d, name))) return path.join(d, name);
+  return null;
+}
+function videoAnswer(url, rangeHeader) {
+  const u = new URL(url);
+  const name = u.pathname.replace(/^\/+/, '');
+  const file = u.hostname === 'builtin' ? builtinVideoFile(name) : videoFile(name);
+  if (!file) return { status: 404, headers: {} };
+  const size = fs.statSync(file).size;
+  const headers = { 'Content-Type': VIDEO_MIME[videoExt(file)], 'Accept-Ranges': 'bytes' };
+  const r = byteRange(rangeHeader, size);
+  if (r === 'bad') return { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } };
+  if (r) return { status: 206, file, range: r, headers: { ...headers, 'Content-Range': `bytes ${r.start}-${r.end}/${size}`, 'Content-Length': String(r.end - r.start + 1) } };
+  return { status: 200, file, headers: { ...headers, 'Content-Length': String(size) } };
+}
+/**
+ * Register clinic-video://. Electron 25+ has protocol.handle (web Response); the 32-bit Windows 7 build runs
+ * Electron 22, which only has registerStreamProtocol. Both stream from the file, so seeking never loads it whole.
+ */
+function registerVideoProtocol() {
+  if (typeof protocol.handle === 'function') {
+    protocol.handle('clinic-video', (req) => {
+      const a = videoAnswer(req.url, req.headers.get('range'));
+      return new Response(a.file ? Readable.toWeb(fs.createReadStream(a.file, a.range)) : null, { status: a.status, headers: a.headers });
+    });
+  } else {
+    protocol.registerStreamProtocol('clinic-video', (req, callback) => {
+      const range = Object.entries(req.headers || {}).find(([k]) => k.toLowerCase() === 'range')?.[1];
+      const a = videoAnswer(req.url, range);
+      callback({ statusCode: a.status, headers: a.headers, data: a.file ? fs.createReadStream(a.file, a.range) : null });
+    });
+  }
+}
+/**
+ * One HTTP request to the clinic server for a video, with Node's http/https (not fetch: the 32-bit Windows 7 build is
+ * Electron 22 = Node 16, which has none). Resolves with the response stream; send(req) writes the body, if any.
+ */
+function videoHttp(method, url, headers, send) {
+  return new Promise((resolve, reject) => {
+    const req = (url.startsWith('https:') ? https : http).request(url, { method, headers });
+    req.on('response', resolve);
+    req.on('error', reject);
+    if (send) send(req).catch((err) => req.destroy(err));
+    else req.end();
+  });
+}
+
+const pickedVideos = new Map(); // handle → path chosen in the file dialog (the renderer never sees or sends a path)
+const videoTransfers = new Set(); // ids being uploaded or downloaded
+function progressReporter(sender, id, dir, total) {
+  let done = 0;
+  let last = 0;
+  return new Transform({
+    transform(chunk, _enc, cb) {
+      done += chunk.length;
+      const now = Date.now();
+      if (now - last > 250 || done === total) {
+        last = now;
+        if (!sender.isDestroyed()) sender.send('video:progress', { id, dir, done, total });
+      }
+      cb(null, chunk);
+    },
+  });
+}
+const validServer = (url) => typeof url === 'string' && /^https?:\/\/[^\s/]+(:\d+)?$/i.test(url);
+
 // ---- IPC -------------------------------------------------------------------------------------
 ipcMain.handle('app:config', () => ({
   seedDemo,
@@ -311,6 +424,80 @@ ipcMain.handle('file:open', async (_e, { name, bytes }) => {
   return err || true;
 });
 
+// Videos: choose a file, keep it in the videos folder, upload it to / download it from the clinic server.
+ipcMain.handle('video:pick', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Video', extensions: VIDEO_EXTS }] });
+  if (canceled || !filePaths[0]) return null;
+  const handle = crypto.randomUUID();
+  pickedVideos.set(handle, filePaths[0]);
+  const ext = videoExt(filePaths[0]);
+  return { handle, name: path.basename(filePaths[0]), size: fs.statSync(filePaths[0]).size, mime: VIDEO_MIME[ext] };
+});
+ipcMain.handle('video:store', async (_e, { id, handle }) => {
+  const src = pickedVideos.get(handle);
+  if (!src || !VIDEO_ID.test(String(id))) return false;
+  fs.mkdirSync(videoDir, { recursive: true });
+  const target = path.join(videoDir, `${id}.${videoExt(src)}`);
+  await fs.promises.copyFile(src, `${target}.part`);
+  fs.renameSync(`${target}.part`, target);
+  pickedVideos.delete(handle);
+  return true;
+});
+ipcMain.handle('video:list', () => {
+  if (!fs.existsSync(videoDir)) return [];
+  return fs.readdirSync(videoDir).filter((n) => !n.endsWith('.part')).map((n) => n.split('.')[0]).filter((id) => VIDEO_ID.test(id));
+});
+ipcMain.handle('video:remove', (_e, id) => {
+  const file = videoFile(id);
+  if (file) fs.rmSync(file, { force: true });
+  return true;
+});
+ipcMain.handle('video:openExternal', async (_e, id) => {
+  const file = videoFile(id);
+  return file ? (await shell.openPath(file)) || true : 'not on this computer';
+});
+ipcMain.handle('video:upload', async (e, { id, url, token }) => {
+  const file = videoFile(id);
+  if (!file || !validServer(url) || typeof token !== 'string' || videoTransfers.has(id)) return { ok: false, status: 0 };
+  videoTransfers.add(id);
+  try {
+    const size = fs.statSync(file).size;
+    const res = await videoHttp('PUT', `${url}/api/videos/${encodeURIComponent(id)}`,
+      { Authorization: `Bearer ${token}`, 'Content-Type': VIDEO_MIME[videoExt(file)], 'Content-Length': String(size) },
+      (req) => pipeline(fs.createReadStream(file), progressReporter(e.sender, id, 'up', size), req));
+    res.resume();
+    return { ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode };
+  } catch (err) {
+    return { ok: false, status: 0, error: String(err && err.message) };
+  } finally {
+    videoTransfers.delete(id);
+  }
+});
+ipcMain.handle('video:download', async (e, { id, name, url, token }) => {
+  if (!VIDEO_ID.test(String(id)) || !validServer(url) || typeof token !== 'string' || videoTransfers.has(id)) return { ok: false, status: 0 };
+  if (videoFile(id)) return { ok: true, status: 200 };
+  videoTransfers.add(id);
+  const target = path.join(videoDir, `${id}.${videoExt(name)}`);
+  try {
+    const res = await videoHttp('GET', `${url}/api/videos/${encodeURIComponent(id)}`, { Authorization: `Bearer ${token}` });
+    if (res.statusCode !== 200) {
+      res.resume();
+      return { ok: false, status: res.statusCode };
+    }
+    fs.mkdirSync(videoDir, { recursive: true });
+    const total = Number(res.headers['content-length']) || 0;
+    await pipeline(res, progressReporter(e.sender, id, 'down', total), fs.createWriteStream(`${target}.part`));
+    fs.renameSync(`${target}.part`, target);
+    return { ok: true, status: 200 };
+  } catch (err) {
+    fs.rmSync(`${target}.part`, { force: true });
+    return { ok: false, status: 0, error: String(err && err.message) };
+  } finally {
+    videoTransfers.delete(id);
+  }
+});
+
 ipcMain.handle('shell:external', (_e, url) => {
   if (isExternal(url)) shell.openExternal(url);
 });
@@ -388,6 +575,7 @@ if (!app.requestSingleInstanceLock() && !isSmoke) {
     certs.installCertificateFallback(session.defaultSession); // old Windows without current root certificates
     ensureDirs();
     dailyBackup();
+    registerVideoProtocol();
     updater.init({ dataDir, dbPath, backupDir, noAutoCheck: isSmoke });
     // Windows: no menu bar. macOS always shows one, and without it ⌘C/⌘V/⌘Z/⌘A/⌘Q stop working.
     Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate(macMenu()) : null);

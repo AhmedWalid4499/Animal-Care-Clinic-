@@ -27,6 +27,19 @@ contextBridge.exposeInMainWorld('clinicDesktop', {
   micAccess: () => ipcRenderer.invoke('media:mic'),
   attention: (kind) => ipcRenderer.invoke('app:attention', kind === 'call' ? 'call' : 'message'),
   setBadge: (n) => ipcRenderer.invoke('app:badge', Number(n) || 0),
+  // "How to use" videos (files in the data folder, played through clinic-video://v/<id>)
+  videoPick: () => ipcRenderer.invoke('video:pick'),
+  videoStore: (id, handle) => ipcRenderer.invoke('video:store', { id, handle }),
+  videoList: () => ipcRenderer.invoke('video:list'),
+  videoRemove: (id) => ipcRenderer.invoke('video:remove', id),
+  videoOpenExternal: (id) => ipcRenderer.invoke('video:openExternal', id),
+  videoUpload: (id, url, token) => ipcRenderer.invoke('video:upload', { id, url, token }),
+  videoDownload: (id, name, url, token) => ipcRenderer.invoke('video:download', { id, name, url, token }),
+  onVideoProgress: (cb) => {
+    const fn = (_e, p) => cb(p);
+    ipcRenderer.on('video:progress', fn);
+    return () => ipcRenderer.removeListener('video:progress', fn);
+  },
   // Automatic updates (electron/updater.cjs)
   updateGet: () => ipcRenderer.invoke('update:get'),
   updateCheck: () => ipcRenderer.invoke('update:check'),

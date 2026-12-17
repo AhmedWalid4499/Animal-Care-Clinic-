@@ -983,7 +983,26 @@ footer.site b { color: var(--ink-2); }
       const p = hhmm.split(':');
       return new Intl.DateTimeFormat(tag(), { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1, Number(p[0]), Number(p[1]))));
     };
-    return t('hoursLine', { first: day(hrs.days[0]), last: day(hrs.days[hrs.days.length - 1]), from: at(hrs.from), to: at(hrs.to) });
+    if (!hrs.week) return t('hoursLine', { first: day(hrs.days[0]), last: day(hrs.days[hrs.days.length - 1]), from: at(hrs.from), to: at(hrs.to) });
+    // The Admin's working hours (15 Dec 2026): each run of days with the same hours, e.g. "Saturday to Wednesday, 5–10 PM · Thursday, 10 AM–12 PM".
+    return hourRuns(hrs.week).map((r) => r.first === r.last
+      ? t('hoursDay', { day: day(r.first), from: at(r.open), to: at(r.close) })
+      : t('hoursLine', { first: day(r.first), last: day(r.last), from: at(r.open), to: at(r.close) })).join(' · ');
+  }
+  /** Runs of days in a row (the week from Saturday) that have the same hours: [{ first, last, open, close }]. */
+  function hourRuns(week) {
+    const order = [6, 0, 1, 2, 3, 4, 5];
+    const runs = [];
+    order.forEach((d, i) => {
+      const h = week[d];
+      const prev = runs[runs.length - 1];
+      if (!h) return;
+      if (prev && prev.end === i - 1 && prev.open === h.open && prev.close === h.close) {
+        prev.last = d;
+        prev.end = i;
+      } else runs.push({ first: d, last: d, end: i, open: h.open, close: h.close });
+    });
+    return runs;
   }
   async function confirmBooking() {
     if (booking || !pick.pet || !pick.at) return;
@@ -1086,11 +1105,19 @@ footer.site b { color: var(--ink-2); }
     const get = (k) => (parts.find((p) => p.type === k) || {}).value;
     const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
     const min = (Number(get('hour')) % 24) * 60 + Number(get('minute'));
-    return c.days.indexOf(wd) >= 0 && min >= hmMin(c.from) && min < hmMin(c.to);
+    const open = c.week ? c.week[wd] : c.days.indexOf(wd) >= 0 ? { open: c.from, close: c.to } : null;
+    return !!open && min >= hmMin(open.open) && min < (open.close === '00:00' ? 1440 : hmMin(open.close));
   }
   function hoursText() {
     const c = d.call;
     const day = (n) => new Intl.DateTimeFormat(L() === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 1 + n))); // 1 Nov 2026 is a Sunday
+    // Per-day working hours (15 Dec 2026): one "days, time" piece per run of days with the same hours.
+    if (c.week) {
+      return hourRuns(c.week).map((r) => t('callHours', {
+        days: r.first === r.last ? day(r.first) : day(r.first) + '–' + day(r.last),
+        time: '\u2066' + r.open + '–' + r.close + '\u2069',
+      })).join(' · ');
+    }
     // Days in a row (Saturday to Wednesday, across the week's end) read as a range.
     let run = c.days.length > 2;
     for (let i = 1; i < c.days.length; i++) if (c.days[i] !== (c.days[i - 1] + 1) % 7) run = false;

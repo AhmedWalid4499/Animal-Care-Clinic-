@@ -1,5 +1,6 @@
 // Online booking from the owner's page (15 Nov 2026, Ahmed: change request). The owner sees the clinic's opening
-// times (src/lib/clinic-info.json → hours: Saturday to Wednesday, 5–10 PM, clinic time) for the next two weeks, each
+// times (the Admin's working hours, Settings → Working hours, since 15 Dec 2026; until set, src/lib/clinic-info.json →
+// hours: Saturday to Wednesday, 5–10 PM, clinic time) for the next two weeks, each
 // time only as free or booked (nothing about who), picks one for one of their pets and books it. The server checks the
 // time again under a lock (two owners can't take the same time), writes the appointment like a device would, and the
 // clinic is told (bell, tray, phones). Emergencies: the page asks to call Dr. Waleed instead.
@@ -34,21 +35,48 @@ function cairoToMs(y, m, d, hh, mm) {
   return t;
 }
 const hm = (s) => s.split(':').map(Number);
+const toMin = (s) => hm(s)[0] * 60 + hm(s)[1];
+const closeMin = (s) => (s === '00:00' ? 1440 : toMin(s)); // closing at 00:00 = midnight
+
+// The clinic's working hours (change request, 15 Dec 2026): clinic_settings.working_hours, the JSON the app writes
+// (src/lib/hours.ts): 7 entries indexed by weekday (0 = Sunday), each { open, close } ('HH:MM') or null = closed.
+// Not set yet = the published hours in clinic-info.json. Slot length, notice and limits stay in clinic-info.json.
+export const DEFAULT_WEEK = Array.from({ length: 7 }, (_, d) => (HOURS.days.includes(d) ? { open: HOURS.from, close: HOURS.to } : null));
+const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]; // the Egyptian week, Saturday first
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function parseWeek(json) {
+  if (typeof json !== 'string' || !json) return DEFAULT_WEEK;
+  try {
+    const v = JSON.parse(json);
+    if (!Array.isArray(v) || v.length !== 7) return DEFAULT_WEEK;
+    return v.map((d) => (d && HHMM.test(d.open) && HHMM.test(d.close) && closeMin(d.close) > toMin(d.open) ? { open: d.open, close: d.close } : null));
+  } catch {
+    return DEFAULT_WEEK;
+  }
+}
+const weeks = new Map(); // clinic id → its hours as last read, for the synchronous "open now?" check of calls
+/** The clinic's working hours, read from its settings. */
+export async function weekFor(q, clinicId) {
+  if (!clinicId) return DEFAULT_WEEK;
+  const r = (await q.query("SELECT data->>'working_hours' AS w FROM rows WHERE clinic_id = $1 AND tbl = 'clinic_settings' AND NOT deleted ORDER BY id LIMIT 1", [clinicId])).rows[0];
+  const w = parseWeek(r?.w);
+  weeks.set(clinicId, w);
+  return w;
+}
 
 /** Every bookable start time (ms) from now (plus the notice) for the next `daysAhead` days. */
-export function openSlots(now = Date.now()) {
+export function openSlots(now = Date.now(), week = DEFAULT_WEEK) {
   const today = cairoParts(now);
-  const [fh, fm] = hm(HOURS.from);
-  const [th, tm] = hm(HOURS.to);
   const days = [];
   for (let i = 0; i < HOURS.daysAhead; i++) {
     const day = new Date(Date.UTC(today.y, today.m - 1, today.d + i));
-    if (!HOURS.days.includes(day.getUTCDay())) continue;
+    const open = week[day.getUTCDay()];
+    if (!open) continue;
     const y = day.getUTCFullYear();
     const m = day.getUTCMonth() + 1;
     const d = day.getUTCDate();
     const starts = [];
-    for (let min = fh * 60 + fm; min + HOURS.slotMin <= th * 60 + tm; min += HOURS.slotMin) {
+    for (let min = toMin(open.open); min + HOURS.slotMin <= closeMin(open.close); min += HOURS.slotMin) {
       const t = cairoToMs(y, m, d, Math.floor(min / 60), min % 60);
       if (t >= now + HOURS.minNoticeMin * 60_000) starts.push(t);
     }
@@ -71,15 +99,24 @@ const taken = (b, start) => b.some(([s, e]) => s < start + HOURS.slotMin * 60_00
 
 /** The next two weeks' opening times, each free or booked (no names, no pets). */
 export async function slotsFor(pool, clinicId, now = Date.now()) {
-  const days = openSlots(now);
-  if (!days.length) return { days: [], hours: publicHours() };
+  const week = await weekFor(pool, clinicId);
+  const days = openSlots(now, week);
+  if (!days.length) return { days: [], hours: publicHours(week) };
   const b = await busy(pool, clinicId, days[0].starts[0], days[days.length - 1].starts.at(-1) + HOURS.slotMin * 60_000);
   return {
-    hours: publicHours(),
+    hours: publicHours(week),
     days: days.map((d) => ({ date: d.date, slots: d.starts.map((s) => ({ at: new Date(s).toISOString(), free: !taken(b, s) })) })),
   };
 }
-const publicHours = () => ({ days: HOURS.days, from: HOURS.from, to: HOURS.to, slotMin: HOURS.slotMin });
+/**
+ * The hours as pages show them: `week` (each day's own hours) and, for pages from before per-day hours, the open days
+ * (Saturday first) with the first open day's times.
+ */
+export function publicHours(week = DEFAULT_WEEK) {
+  const days = WEEK_ORDER.filter((d) => week[d]);
+  const first = days.length ? week[days[0]] : { open: HOURS.from, close: HOURS.to };
+  return { days, from: first.open, to: first.close, week, slotMin: HOURS.slotMin };
+}
 
 const hits = new Map();
 function over(key, max, windowMs) {
@@ -106,7 +143,7 @@ export async function bookSlot(pool, owner, input, now = Date.now()) {
   const pet = (await pool.query("SELECT id, data FROM rows WHERE clinic_id = $1 AND tbl = 'pets' AND id = $2 AND NOT deleted", [owner.clinic_id, petId])).rows[0];
   if (!pet || String(pet.data.owner_id) !== String(owner.id) || (pet.data.status ?? 'ACTIVE') !== 'ACTIVE') return { status: 400, body: { error: 'pet' } };
   const start = Date.parse(at);
-  const allowed = openSlots(now).some((d) => d.starts.includes(start));
+  const allowed = openSlots(now, await weekFor(pool, owner.clinic_id)).some((d) => d.starts.includes(start));
   if (!Number.isFinite(start) || !allowed) return { status: 400, body: { error: 'time' } };
   return inTx(pool, async (c) => {
     // One booking at a time per clinic, so the check below and the insert can't interleave with another owner's.
@@ -169,7 +206,7 @@ export async function bookGuest(pool, clinicId, input, now = Date.now()) {
   if (name.length < 2) return { status: 400, body: { error: 'name' } };
   if (digits(phone).length < 8 || digits(phone).length > 15) return { status: 400, body: { error: 'phone' } };
   const start = Date.parse(String(input?.at ?? ''));
-  if (!Number.isFinite(start) || !openSlots(now).some((d) => d.starts.includes(start))) return { status: 400, body: { error: 'time' } };
+  if (!Number.isFinite(start) || !openSlots(now, await weekFor(pool, clinicId)).some((d) => d.starts.includes(start))) return { status: 400, body: { error: 'time' } };
   return inTx(pool, async (c) => {
     // The same lock as the owner page's bookings: nobody can take the time between the check and the insert.
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`book:${clinicId}`]);
@@ -219,7 +256,7 @@ export async function publicBookingApi(pool, req, res, url, { send, readJson, af
     return answer(200, {
       enabled, name_en: settings.name_en ?? 'Animal Care Clinic', name_ar: settings.name_ar ?? '', phone: settings.phone ?? null,
       whatsapp: settings.whatsapp ?? null, address: settings.address ?? null, logo, types: BOOKABLE_TYPES, species: SPECIES_OK,
-      ...(enabled ? await slotsFor(pool, clinicId) : { days: [], hours: publicHours() }),
+      ...(enabled ? await slotsFor(pool, clinicId) : { days: [], hours: publicHours(await weekFor(pool, clinicId)) }),
     });
   }
 
@@ -238,14 +275,12 @@ export async function publicBookingApi(pool, req, res, url, { send, readJson, af
 }
 
 /** Is the clinic open right now (the same opening times as online booking)? */
-export function clinicOpenNow(now = Date.now()) {
+export function clinicOpenNow(now = Date.now(), week = DEFAULT_WEEK) {
   const p = cairoParts(now);
-  const weekday = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
-  if (!HOURS.days.includes(weekday)) return false;
-  const [fh, fm] = hm(HOURS.from);
-  const [th, tm] = hm(HOURS.to);
+  const open = week[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
+  if (!open) return false;
   const min = p.hh * 60 + p.mm;
-  return min >= fh * 60 + fm && min < th * 60 + tm;
+  return min >= toMin(open.open) && min < closeMin(open.close);
 }
 
 /**
@@ -253,4 +288,4 @@ export function clinicOpenNow(now = Date.now()) {
  * the time"). OWNER_CALLS_HOURS_ONLY=1 on the server limits it to opening hours again (as first built, 28 Nov).
  */
 export const ownerCallsHoursOnly = () => process.env.OWNER_CALLS_HOURS_ONLY === '1';
-export const ownerCallsOpenNow = (now = Date.now()) => !ownerCallsHoursOnly() || clinicOpenNow(now);
+export const ownerCallsOpenNow = (now = Date.now(), clinicId = null) => !ownerCallsHoursOnly() || clinicOpenNow(now, weeks.get(clinicId) ?? DEFAULT_WEEK);

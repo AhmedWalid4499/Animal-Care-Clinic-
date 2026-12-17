@@ -22,6 +22,7 @@ import { handleLab } from './lab.mjs';
 import { runReminders, scheduleWhatsApp, sendTest, waStatus } from './whatsapp.mjs';
 import * as chat from './chat.mjs';
 import { createCalls } from './calls.mjs';
+import { MAX_VIDEO, hasVideo, pruneVideos, saveVideo, sendBuiltinVideo, sendVideo, videoSizes } from './videos.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
@@ -123,7 +124,7 @@ function send(res, status, body, headers = {}) {
 }
 // The desktop app calls from file:// (origin "null") and the web app from its own origin; auth is a bearer
 // token, never a cookie, so allowing any origin does not expose a session.
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS', 'Access-Control-Expose-Headers': 'X-Server-Time' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range', 'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, OPTIONS', 'Access-Control-Expose-Headers': 'X-Server-Time, Content-Range, Accept-Ranges, Content-Length' };
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -365,10 +366,10 @@ async function ownerCallSocket(req, socket, head, token) {
       }
       if (m?.type !== 'call') return;
       // Limited to opening hours (OWNER_CALLS_HOURS_ONLY): checked when the owner presses Call, not only when the page was opened.
-      if (m.action === 'invite' && !ownerCallsOpenNow()) return sendTo(ws, { type: 'call', action: 'closed', callId: m.callId });
+      if (m.action === 'invite' && !ownerCallsOpenNow(Date.now(), ws.clinicId)) return sendTo(ws, { type: 'call', action: 'closed', callId: m.callId });
       calls.handle(ws, m).catch((e) => console.warn('owner call', e.message));
     });
-    sendTo(ws, { type: 'hello', iceServers: iceServers(), open: ownerCallsOpenNow() });
+    sendTo(ws, { type: 'hello', iceServers: iceServers(), open: ownerCallsOpenNow(Date.now(), ws.clinicId) });
   });
 }
 const ownerSockets = new Set();
@@ -616,6 +617,35 @@ async function api(req, res, url) {
       return res.end(bytes);
     }
   }
+  // "How to use" videos: which files the server has, upload (streamed to the volume), and playback with seeking.
+  // The record (help_videos, Admin only) comes first through sync. Only the Admin may replace a file; anyone signed in
+  // may send a video's first copy (an Admin's video added offline on a laptop someone else signs in to later).
+  if (p === '/api/videos' && req.method === 'GET') {
+    const active = new Set((await pool.query(
+      "SELECT id FROM rows WHERE clinic_id = $1 AND tbl = 'help_videos' AND NOT deleted AND data->>'status' = 'ACTIVE'", [s.clinicId],
+    )).rows.map((r) => r.id));
+    pruneVideos(s.clinicId, active);
+    const videos = Object.fromEntries(Object.entries(videoSizes(s.clinicId)).filter(([id]) => active.has(id)));
+    return send(res, 200, { videos, max: MAX_VIDEO });
+  }
+  const vm = /^\/api\/videos\/([^/]+)$/.exec(p);
+  if (vm) {
+    const id = decodeURIComponent(vm[1]);
+    if (!validFileId(id)) return send(res, 400, { error: 'bad video id' });
+    const row = (await pool.query("SELECT data, deleted FROM rows WHERE clinic_id = $1 AND tbl = 'help_videos' AND id = $2", [s.clinicId, id])).rows[0];
+    const active = !!row && !row.deleted && row.data.status === 'ACTIVE';
+    if (req.method === 'PUT') {
+      if (!active) return send(res, 409, { error: 'send the video record first' });
+      if (s.user.role !== 'ADMIN' && hasVideo(s.clinicId, id)) return send(res, 403, { error: 'admins only' });
+      const size = await saveVideo(s.clinicId, id, req);
+      broadcast(s.clinicId, { type: 'videos', id }, s.deviceId); // other devices can fetch it now
+      return send(res, 200, { ok: true, size });
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (!active || !hasVideo(s.clinicId, id)) return send(res, 404, { error: 'video not on the server (yet)' });
+      return sendVideo(req, res, s.clinicId, id, row.data.mime_type, { 'X-Server-Time': new Date().toISOString(), ...cors });
+      }
+    }
   // Automatic WhatsApp reminders (schema v22, server/whatsapp.mjs): status, "Send due reminders now", a test (Admin only).
   if (p.startsWith('/api/whatsapp/')) {
     if (s.user.role !== 'ADMIN') return send(res, 403, { error: 'admins only' });
@@ -720,6 +750,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     // The public booking page for people with no owner page yet (server/book.html). Public.
     if (url.pathname === '/book' || url.pathname === '/book/') return serveBookingPage(res);
+    // The built-in How to use videos (the lab module guides, server/videos.mjs). Public, like the app's own files.
+    if (url.pathname.startsWith('/how-to/') && sendBuiltinVideo(req, res, url.pathname.slice('/how-to/'.length))) return;
     // An owner's page from their QR code (server/portal.mjs): public, the link itself is the key.
     if ((url.pathname.startsWith('/o/') || url.pathname.startsWith('/o-font/')) && (await handleOwnerPage(pool, req, res, url, {
       // An owner booked online (server/booking.mjs): devices pull the appointment, open owner pages refresh, staff are told.
@@ -763,6 +795,9 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'server error' });
   }
 });
+
+// A video upload from a slow clinic connection can take many minutes; Node ends requests after 5 by default.
+server.requestTimeout = 2 * 60 * 60 * 1000;
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 server.on('upgrade', async (req, socket, head) => {

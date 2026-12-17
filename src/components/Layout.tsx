@@ -51,6 +51,8 @@ export function Layout() {
     { to: '/invoices', icon: 'receipt', label: t('nav.pricing'), also: ['/reports', '/prices', '/packages'], group: 'clinic' },
     { to: '/stock', icon: 'box', label: t('nav.stock'), sideOnly: true, group: 'clinic' },
     ...(canVisit ? [{ to: '/templates', icon: 'clipboard', label: t('settings.templates'), sideOnly: true, group: 'clinic' as const }] : []),
+    // "How to use" (change request, 15 Dec 2026): the app and lab videos, for everyone.
+    { to: '/how-to', icon: 'help', label: t('nav.howto'), sideOnly: true, group: 'system' },
     // Admins: the clinic's full Settings. Everyone else: their own Settings (app updates, language, password).
     { to: isAdmin ? '/settings' : '/account', icon: 'settings', label: t('nav.settings'), group: 'system', dot: updateReady },
   ];

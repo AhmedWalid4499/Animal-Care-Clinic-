@@ -77,6 +77,8 @@ The desktop app needs version 0.1.6 or later, which installs itself through auto
 | Nightly copy kept away from Railway | The same backup goes to a storage bucket (Cloudflare R2 below; Backblaze B2 or AWS S3 also work), last 30 days, plus every file (X-ray, lab PDF) once. Restore tested by `scripts/sync-test.mjs` (SCOPE §7.7) | Hobby; R2 is free up to 10 GB |
 | Railway scheduled backups + point-in-time recovery | Postgres and volume **Backups** tab | **Pro** ($20/month incl. $20 usage). Optional |
 
+**How to use videos** (Admin uploads them in the app's **How to use** tab) are kept on the volume in `/data/videos`, not in these backups: they are large, the Admin has the originals, and every laptop keeps a copy and sends it back after a restore. Keep an eye on the volume size (Railway → volume → **Metrics**) and grow it if the videos need more room. The largest video accepted is 1 GB; to change it, add the variable `MAX_VIDEO_MB` (e.g. `2048`).
+
 The app shows the state in **Settings → Data & backup → Clinic server backup**: last backup, whether it is kept off-site, and whether files are on the volume. **Back up now** and **Download a copy** are there too (Admin only).
 
 ### Set up the off-site bucket (Cloudflare R2, about 10 minutes, once)
