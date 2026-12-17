@@ -1,14 +1,17 @@
 // Clinic working days and hours (change request, 15 Dec 2026). The Admin sets them in Settings → Working hours;
-// they are stored in clinic_settings.working_hours (synced) and used by Appointments and the dashboard.
+// they are stored in clinic_settings.working_hours (synced) and used by Appointments, the dashboard, visit follow-ups,
+// and on the clinic server by online booking and the clinic page (server/booking.mjs reads the same JSON).
 // Times are clinic-local 'HH:MM'. A closing time of 00:00 means midnight (end of that day).
 import { parseDateStr, toDateStr } from './dates';
+import info from './clinic-info.json';
 
 export interface DayHours { open: string; close: string }
 /** Index = day of the week as Date.getDay() gives it: 0 Sunday … 6 Saturday. null = closed. */
 export type WeekHours = (DayHours | null)[];
 
-/** Before the Admin sets anything: every day 09:00–22:00 (what the app always showed). */
-export const DEFAULT_HOURS: WeekHours = Array.from({ length: 7 }, () => ({ open: '09:00', close: '22:00' }));
+/** Before the Admin sets anything: the clinic's published hours (clinic-info.json → hours, also online booking's). */
+export const DEFAULT_HOURS: WeekHours = Array.from({ length: 7 }, (_, day) =>
+  info.hours.days.includes(day) ? { open: info.hours.from, close: info.hours.to } : null);
 /** The Egyptian week, Saturday first, for showing the days in order. */
 export const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5];
 

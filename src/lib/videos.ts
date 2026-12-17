@@ -11,6 +11,7 @@ import { all } from '../db/core';
 import { listHelpVideos } from '../db/repo';
 import { apiCall, isOnlineLinked, onLive, onSynced, serverUrl, sessionToken } from '../sync/engine';
 import { desktopBridge as desktop } from './platform';
+import type { VideoCategory } from '../db/types';
 
 export const MAX_VIDEO_BYTES = 1024 * 1024 * 1024; // same as the server (MAX_VIDEO_MB, default 1024)
 export const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', 'avi'];
@@ -146,6 +147,23 @@ export async function videoSrc(id: string): Promise<string | null> {
   if (url && token && state.server?.has(id)) return `${url}/api/videos/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
   return null;
 }
+
+/**
+ * Videos that come with the app: the lab module guides (docs/how-to/, recorded by npm run lab-video), one file per
+ * language. Not in help_videos, so nobody can remove them; the desktop app plays its own copy (clinic-video://builtin/,
+ * extraResources in package.json), the phone / browser app streams it from the clinic server (/how-to/<file>).
+ */
+export const BUILTIN_VIDEOS = [
+  { key: 'labGuide', category: 'LAB' as VideoCategory, files: { ar: 'lab-module-guide-ar.mp4', en: 'lab-module-guide-en.mp4' } },
+];
+export type BuiltinVideo = (typeof BUILTIN_VIDEOS)[number];
+/** Where a built-in video plays from; null in the browser prototype (no server, nothing shipped). */
+export function builtinSrc(file: string): string | null {
+  if (desktop) return `clinic-video://builtin/${file}`;
+  if (__CLOUD__) return `/how-to/${file}`;
+  return null;
+}
+export const hasBuiltinVideos = !!desktop || __CLOUD__;
 
 /** Free this device's copy (the video was taken off the list). */
 export async function forgetVideo(id: string) {

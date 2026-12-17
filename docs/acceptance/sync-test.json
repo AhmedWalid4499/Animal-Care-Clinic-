@@ -3,13 +3,13 @@
     "id": "tables",
     "criterion": "Server and devices sync the same tables",
     "pass": true,
-    "evidence": "16 tables"
+    "evidence": "35 tables"
   },
   {
     "id": "bootstrap",
     "criterion": "The first laptop (Admin) uploads its records to an empty clinic",
     "pass": true,
-    "evidence": "server now holds 5 owners, 7 pets; default demo logins left active on the server: 0"
+    "evidence": "server now holds 5 owners, 10 pets; default demo logins left active on the server: 0"
   },
   {
     "id": "join",
@@ -21,13 +21,13 @@
     "id": "live-ab",
     "criterion": "A change on one laptop appears on the other within 2 s",
     "pass": true,
-    "evidence": "new owner visible on laptop B after 600 ms"
+    "evidence": "new owner visible on laptop B after 594 ms"
   },
   {
     "id": "live-ba",
     "criterion": "And back the other way",
     "pass": true,
-    "evidence": "visible on laptop A after 547 ms"
+    "evidence": "visible on laptop A after 556 ms"
   },
   {
     "id": "users",
@@ -48,6 +48,12 @@
     "evidence": "invite text has email, temporary password and server: true; keeping the temporary password refused: true; new password works on the server: true, temporary one no longer: true"
   },
   {
+    "id": "admin-promote",
+    "criterion": "The Admin can make anyone an Admin: their screens and rights change at once, without signing out",
+    "pass": true,
+    "evidence": "doctor's laptop shows Admin Settings: true (told: true; shown as Admin and Doctor: true); server accepts an Admin-only change from them: true; back to Doctor on their laptop: true"
+  },
+  {
     "id": "roles-server",
     "criterion": "The server refuses what an Assistant may not do, and allows the WhatsApp reminder",
     "pass": true,
@@ -63,19 +69,19 @@
     "id": "notify-live",
     "criterion": "An assistant books an appointment: the doctor and the admin are notified at once, the assistant is not",
     "pass": true,
-    "evidence": "doctor's bell after 122 ms: \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الأربعاء، 16 ديسمبر 9:00 ص\"; admin's bell: yes; assistant notified about own booking: 0"
+    "evidence": "doctor's bell after 91 ms: \"Reception حجز موعداً لـ Luna (Mona Hassan) يوم الجمعة، 18 ديسمبر 8:00 ص\"; admin's bell: yes; assistant notified about own booking: 0"
   },
   {
     "id": "notify-push",
     "criterion": "The same booking is pushed to the doctor’s phone even with the app closed (encrypted, signed); dead phones are forgotten",
     "pass": true,
-    "evidence": "push decrypted on the \"phone\": موعد — \"Reception حجز موعداً لـ Kiwi (Omar Farouk) يوم الأربعاء، 16 ديسمبر، 11:00 ص\" → /#/appointments?view=day&date=2026-12-16&open=078ac1e5-fc26-4d23-94f7-9cc0a1156d05; signed: true; uninstalled phone removed: yes"
+    "evidence": "push decrypted on the \"phone\": موعد — \"Reception حجز موعداً لـ Luna (Mona Hassan) يوم الجمعة، 18 ديسمبر، 10:00 ص\" → /#/appointments?view=day&date=2026-12-18&open=6b934fa9-0928-4767-9dc9-b5b6569b096f; signed: true; uninstalled phone removed: yes"
   },
   {
     "id": "notify-tray",
     "criterion": "Closing the window keeps the app in the tray; a change still raises a system notification that opens the appointment",
     "pass": true,
-    "evidence": "after X: 1 window, visible=false; system notification: موعد — \"Reception غيّر موعد Kiwi إلى الأربعاء، 16 ديسمبر 10:00 ص\"; clicked → window visible=true, #/appointments?view=day&date=2026-12-16, appointment open: true"
+    "evidence": "after X: 1 window, visible=false; system notification: موعد — \"Reception غيّر موعد Luna إلى الجمعة، 18 ديسمبر 9:00 ص\"; clicked → window visible=true, #/appointments?view=day&date=2026-12-18, appointment open: true"
   },
   {
     "id": "notify-conflict",
@@ -93,7 +99,7 @@
     "id": "notify-visit",
     "criterion": "A visit recorded for a pet booked today tells the front desk; other visits do not",
     "pass": true,
-    "evidence": "assistant notified about visits for: بندق (booked today: بندق, walk-in: Bella)"
+    "evidence": "assistant notified about visits for: Bella (booked today: Bella, walk-in: Zeus)"
   },
   {
     "id": "notify-read",
@@ -102,34 +108,292 @@
     "evidence": "bell count now 0; server unread for the doctor: 0"
   },
   {
+    "id": "booking-on",
+    "criterion": "The Admin turns the public booking page on in Settings and gets the link to share; before that it takes no requests",
+    "pass": true,
+    "evidence": "while off: page closed (0 days offered), request → 403; switched on in 481 ms; link shown: http://127.0.0.1:8788/book"
+  },
+  {
+    "id": "booking-public",
+    "criterion": "Someone with no account books from a phone: a guest request is stored (no owner/pet record), every staff member is notified, and laptops show it at once",
+    "pass": true,
+    "evidence": "picked 2026-12-19 18:20 (Cairo) on a 390 px phone (page width 390); stored REQUESTED 2026-12-19T16:20:00.000Z (= 18:20 Cairo), pet_id null; notified admin/doctor/assistant: true; on the doctor's dashboard 549 ms after sending: true"
+  },
+  {
+    "id": "booking-brakes",
+    "criterion": "The booking page cannot double-book, accepts only real opening times, caps requests per phone, and quietly drops bots",
+    "pass": true,
+    "evidence": "same time again → 409 taken; 7 minutes later → 400 time; requested time still offered as free: false; 2nd request same phone → 200; 3rd → 429 phone_limit; honeypot → 200, rows 13→13"
+  },
+  {
+    "id": "booking-flow",
+    "criterion": "Staff accept a request, register the guest as owner + pet when they arrive, and decline (delete) another; every laptop follows",
+    "pass": true,
+    "evidence": "requests listed: 3; accepted on B → SCHEDULED: true, admin notified: true; registered → owner \"Salma Online\" (0101 555 7788), pet \"Zizi\" CAT; declined on A → deleted on server: true, gone from laptop B: true"
+  },
+  {
+    "id": "booking-rules",
+    "criterion": "A guest appointment can be deleted (no-show), a registered one cannot; switching the link off stops requests",
+    "pass": true,
+    "evidence": "assistant books a guest → ok; deletes it → deleted; deletes a registered appointment → \"records are archived, never deleted\"; switched off → page closed: true, request → 403"
+  },
+  {
+    "id": "domain-links",
+    "criterion": "Public pages opened on the Railway address go to the clinic’s domain; the apps keep working on either address",
+    "pass": true,
+    "evidence": "/book on animal-care-clinic-production.up.railway.app → 302 https://app.animalcarecliniceg.com/book?lang=en; /clinic → https://app.animalcarecliniceg.com/clinic; owner page → https://app.animalcarecliniceg.com/o/abc123; API there → 200, /health → 200; same page on the server's own address → 200"
+  },
+  {
     "id": "pre-diagnosis",
     "criterion": "A Doctor records the pre-diagnosis; the vet is notified, sees it in the queue and at the top of the visit, and completes it as one visit",
     "pass": true,
     "evidence": "vet's notification: emergency; in the vet's queue as emergency: true; doctor's laptop shows \"with the vet\": true; visit form shows complaint \"Vomiting since this morning\", heart rate 132; saved as one visit (1), stage DONE, vet = admin: true, intake by the doctor: true, temperature corrected to 39.4; invoice offered: true; queue empty after: true; \"visit recorded\" sent at intake: 0"
   },
   {
+    "id": "assistant-intake",
+    "criterion": "An Assistant records the pre-diagnosis for a new patient; the doctor and the admin are notified and see it in the queue; diagnosis and prescriptions stay with the vets",
+    "pass": true,
+    "evidence": "new patient + pre-diagnosis accepted: true; doctor notified: waiting, admin: waiting, assistant about own patient: 0; in the doctor's queue: true (\"قريباً 🐈 Simba Hoda Sami · Not eating for two days وصل الآن · التشخيص المبدئي: Reception استلام الحالة\"); correction while waiting accepted: true; diagnosis refused: doctors and admins only; prescription refused: doctors and admins only; edit after the doctor took it refused: doctors and admins only"
+  },
+  {
+    "id": "pet-alert-sync",
+    "criterion": "A patient alert set at the front desk shows in the vet's queue on another computer",
+    "pass": true,
+    "evidence": "alert accepted from the assistant: true; shown in the doctor's queue: true"
+  },
+  {
+    "id": "calc-tables-rules",
+    "criterion": "Only the Admin edits the drug list; Admins and Doctors save treatment templates; Assistants neither",
+    "pass": true,
+    "evidence": "assistant drug: admins only; assistant template: doctors and admins only; doctor drug: admins only; doctor template: accepted; admin drug: accepted"
+  },
+  {
+    "id": "stock-rules",
+    "criterion": "Invoices take stock out from any desk; only the Admin restocks or corrects counts; a recorded move is never changed",
+    "pass": true,
+    "evidence": "assistant invoice move: accepted; assistant move without invoice: restocking and corrections are for admins; assistant restock: restocking and corrections are for admins; doctor correction: restocking and corrections are for admins; admin restock: accepted; admin edits it later: stock movements are append-only"
+  },
+  {
+    "id": "labs-consent-rules",
+    "criterion": "Doctors record lab results, assistants cannot; anyone records a signed consent form, nobody changes it afterwards",
+    "pass": true,
+    "evidence": "assistant lab result: doctors and admins only; doctor lab result: accepted; assistant consent: accepted; admin edits the signed form: signed consent forms cannot be changed"
+  },
+  {
+    "id": "ward-rules",
+    "criterion": "Doctors admit and plan treatments; an assistant can only tick a treatment as given",
+    "pass": true,
+    "evidence": "assistant admits: doctors and admins only; doctor admits: accepted; assistant adds a treatment: doctors and admins only; assistant ticks it given: accepted; assistant renames it: doctors and admins only"
+  },
+  {
+    "id": "expenses-rules",
+    "criterion": "Only the Admin records the clinic's expenses",
+    "pass": true,
+    "evidence": "assistant: admins only; doctor: admins only; admin: accepted"
+  },
+  {
+    "id": "package-rules",
+    "criterion": "Admins keep the package list; anyone sells a package and records a session; only an Admin cancels; a Doctor or Admin undoes a session",
+    "pass": true,
+    "evidence": "assistant edits the list: admins only; sells: accepted; cancels: changing a sold package is for admins; uses a session: accepted; undoes it: undoing a used session is for doctors and admins; doctor changes the line: a used session can only be undone; doctor undoes: accepted; admin cancels: accepted"
+  },
+  {
+    "id": "supplier-rules",
+    "criterion": "Only the Admin records suppliers, purchases and payments to them; a purchase is voided, never deleted (its lines are replaced on edit)",
+    "pass": true,
+    "evidence": "doctor adds a supplier: admins only; admin: accepted; admin replaces a line: accepted; assistant pays: admins only; admin deletes a purchase: records are archived, never deleted"
+  },
+  {
+    "id": "whatsapp-auto",
+    "criterion": "The clinic server sends due vaccination and appointment reminders through WhatsApp once, skips opted-out owners, logs failures, and only Admins run it",
+    "pass": true,
+    "evidence": "configured: true; assistant runs it: 403; device writes the log: WhatsApp messages are recorded by the clinic server; first run sent 8, failed 1; to the owner: vaccine_reminder, appointment_reminder; params [\"Wa Owner\",\"Wa Luna\",\"Rabies WA\",\"20 ديسمبر 2026\",\"عيادة رعاية الحيوان\"]; opted out: 0; second run sent 0 (none again to the owner); stamped: true/true; failed logged: FAILED (#131026) Message undeliverable; today 2026-12-17"
+  },
+  {
+    "id": "customer-id",
+    "criterion": "Every owner has a unique customer ID; a new one gets its number from the server, finds the owner on any laptop, and never changes",
+    "pass": true,
+    "evidence": "new owner on laptop A → AC-90004 from the server, shown on laptop A: true; laptop B finds it by searching the ID: true; owners on the server 13, different IDs 13, without an AC-number 0; changing it (even as Admin): a customer ID never changes"
+  },
+  {
+    "id": "requests",
+    "criterion": "X-ray and lab requests are kept in the pet's history and appear, with the X-ray images, on the owner's page",
+    "pass": true,
+    "evidence": "X-ray + lab request saved on laptop B, on the open phone page after 1888 ms: true; X-ray image uploaded from the Requests tab shown on the page: true, same bytes from the server: true; another file id → 404; an Assistant's request: doctors and admins only"
+  },
+  {
+    "id": "owner-documents",
+    "criterion": "On the owner's page each request and prescription opens the document as the clinic prints it (logo, customer ID, address), to save as a PDF; only their own",
+    "pass": true,
+    "evidence": "Document button on the request card: true; lab request sheet with logo, customer ID and address: true, 2 boxes ticked, other tests shown: true; prescription sheet → 200, logo/ID/address: true, drug shown: true; someone else's visit → 404; X-ray request PDF made on laptop B and on the owner's page: true, downloads as a PDF: true (1 page, A5: true, 167047 bytes), Download PDF button: true; clinic QR on the documents: true; /clinic page (head, address, InstaPay): true"
+  },
+  {
+    "id": "owner-booking",
+    "criterion": "An owner books a free time on their page (Sat–Wed 5–10 PM, free / booked only); the clinic gets the appointment and is told; no double, closed-time or someone-else's-pet bookings",
+    "pass": true,
+    "evidence": "free times shown: 13, booked shown: 2; booked from the page: true (2026-12-19T15:00:00.000Z, note kept: true); same time again → 409; closed time → 400; another owner's pet → 400; now shown as booked: true; on laptop A: true; staff notified: 3"
+  },
+  {
+    "id": "pull-order",
+    "criterion": "A change committed after a later-numbered one is still pulled (no device skips it)",
+    "pass": true,
+    "evidence": "pull waited for the open write: true; pulled: numbered-first,numbered-second"
+  },
+  {
+    "id": "owner-page",
+    "criterion": "An owner gets a QR code to a private page with their details, pets, upcoming appointments and prescriptions",
+    "pass": true,
+    "evidence": "QR made on the doctor's laptop, on the server: true; page 200 (no-store, no-referrer, CSP with nonce); shows 2 pet(s) of Mona Hassan; staff-only fields in the data: none; replace button for a Doctor: hidden"
+  },
+  {
+    "id": "owner-page-live",
+    "criterion": "The owner page updates by itself: a booking and a prescription appear on the open phone page within seconds",
+    "pass": true,
+    "evidence": "booking on laptop A visible on the phone after 828 ms (2 → 3 appointments); prescription and its diagnosis saved on laptop B visible after 945 ms (no reload); diagnosis in the pet's visit history: true; lab results (4 in the clinic) on the pet: true; customer ID AC-00001 on the page: true; treatment notes sent to the owner: false; live indicator: on; English switch: \"Good evening, Mona\"; add to home screen opens /o/…: true"
+  },
+  {
+    "id": "owner-page-calendar",
+    "criterion": "Appointments can be added to the phone’s calendar: one at a time, or a feed that keeps itself up to date",
+    "pass": true,
+    "evidence": "feed 7 event(s), lines ≤ 75 bytes; one appointment .ics → 200; Google Calendar link on the page: true"
+  },
+  {
+    "id": "rx-archive",
+    "criterion": "Every prescription of an owner is in one archive: searchable, per pet, and reprintable",
+    "pass": true,
+    "evidence": "on the owner screen: true; search with no match shows none: true; search \"amoxiclav\" finds it: true; A5 prescription shows the drug and Luna: true; pet's Prescriptions tab: true"
+  },
+  {
+    "id": "owner-page-replace",
+    "criterion": "A lost card: only the Admin can replace the code; the old link stops at once and the open page says so",
+    "pass": true,
+    "evidence": "Doctor's replace refused by the server: replacing the owner page code is for admins; old link → 404: true; the open phone page shows \"not active\": true; new link → 200; made-up link → 404"
+  },
+  {
+    "id": "lost-found",
+    "criterion": "A collar tag shows the pet and how to reach the owner; Alert tells everyone at the clinic and the owner, with the location, and lands in Lost & found",
+    "pass": true,
+    "evidence": "tag made on laptop B: true; finder sees the pet and the owner's phone: true, not the address or email: true; alert sent: true with location 30.0444, 31.2357; laptop A's bell: true; in Lost & found with a map button: true; owner's page shows the alert: true; pet profile on the owner page: true; a device inventing a report: found reports come from the collar tag page; changing a report's location: only the handled status of a found report can change; marked handled: true, gone from the owner's page: true"
+  },
+  {
     "id": "password-reset",
     "criterion": "The Admin resets a password: the old one stops working, the person is signed out everywhere and must choose a new one",
     "pass": true,
-    "evidence": "temporary password 4h2h-ev7m; old session signed out: true; old password → 401; temporary password → 200, must choose a new one: 1"
+    "evidence": "temporary password 7g57-sh5m; old session signed out: true; old password → 401; temporary password → 200, must choose a new one: 1"
   },
   {
     "id": "devices-10",
     "criterion": "Ten more devices sync the same records at once, and all appear in Settings → Devices",
     "pass": true,
-    "evidence": "each of the 10 devices sees 10/10/10/10/10/10/10/10/10/10 of the 10 new owners (47 ms for all pushes and pulls); laptop A shows them: true; devices listed: 16"
+    "evidence": "each of the 10 devices sees 10/10/10/10/10/10/10/10/10/10 of the 10 new owners (122 ms for all pushes and pulls); laptop A shows them: true; devices listed: 17"
   },
   {
     "id": "device-revoke",
     "criterion": "The Admin signs out a lost laptop: it goes back to the sign-in screen at once and needs the password again",
     "pass": true,
-    "evidence": "laptop B back at sign-in after 203 ms with \"سجّل المدير خروج هذا الجهاز. سجّل الدخول مرة أخرى.\"; signed in again with the password: true"
+    "evidence": "laptop B back at sign-in after 196 ms with \"سجّل المدير خروج هذا الجهاز. سجّل الدخول مرة أخرى.\"; signed in again with the password: true"
+  },
+  {
+    "id": "people-card",
+    "criterion": "People have their own card (photo, job title, status message, live status); it reaches the other laptops, and only its owner (or the Admin) can change it",
+    "pass": true,
+    "evidence": "Admin's card on laptop B after 210 ms: \"A Admin Veterinarian متاح “Back at 3 pm” محادثة اتصال\", shown as Available: true; the Doctor changing the Admin's card → admins only"
+  },
+  {
+    "id": "chat-live",
+    "criterion": "A chat message reaches the other laptop at once, with an unread count and a timestamp",
+    "pass": true,
+    "evidence": "A → B in 56 ms (unread badge on B: 1, time shown: 5:46 م); B's reply on A's open chat in 27 ms"
+  },
+  {
+    "id": "chat-seen",
+    "criterion": "Seen stamps: the sender sees \"Sent\", then \"Seen\" when the other person opens the chat; typing shows live",
+    "pass": true,
+    "evidence": "before B opened it: Sent ✓; \"شوهدت 5:46 م\" on A 2 ms after B's chat was open (314 ms incl. the checks below); \"is typing…\" on A: true (2 ms)"
+  },
+  {
+    "id": "chat-files",
+    "criterion": "Photos and files can be sent in a chat: the photo shows inline, the file opens with the same bytes",
+    "pass": true,
+    "evidence": "photo shown on laptop A: true (9 ms); 200 KB PDF listed: true, opened on A with the same bytes: true"
+  },
+  {
+    "id": "chat-private",
+    "criterion": "A 1:1 chat is private: someone else at the clinic can read neither its messages nor its files",
+    "pass": true,
+    "evidence": "Reception asking for the Admin–Doctor chat → 404; for its PDF → 404"
+  },
+  {
+    "id": "chat-group",
+    "criterion": "Group chats: the group appears for its members at once; a member with the app closed gets a phone notification",
+    "pass": true,
+    "evidence": "\"Front desk\" (3 people) on laptop B after 11 ms; push to Reception's phone: true (99 ms); unread for Reception: 2"
+  },
+  {
+    "id": "call",
+    "criterion": "Voice calls: one laptop calls, the other rings and answers, audio flows both ways, mute and hang up work, and the call is logged in the chat",
+    "pass": true,
+    "evidence": "B rang 107 ms after A pressed Call; connected 114 ms after answering; audio received A 6293 B 8032 bytes in 2.5 s; A's timer \"0:02\"; mute: true; B's call ended when A hung up: true; chat line: \"مكالمة · 0:03 5:46 م\" (3132 ms in all)"
+  },
+  {
+    "id": "call-missed",
+    "criterion": "A declined call tells the caller; a call to someone not signed in shows as a missed call in their chat",
+    "pass": true,
+    "evidence": "A was told: \"Dr. Assistant رفض المكالمة\", then \"Reception غير متصل على أي جهاز الآن\"; recorded: [\"missed\",\"declined\"]; Reception has an unread missed call: true"
+  },
+  {
+    "id": "chat-mention",
+    "criterion": "@-mentions: typing @ offers the chat’s people; the person mentioned sees an \"@\" on the chat and the mention highlighted",
+    "pass": true,
+    "evidence": "picker offered \"A\nDr. Assistant\"; \"@\" on the Doctor's chat list after 6 ms; highlighted on laptop B: true; stored mentions: [\"28447543-8867-4cce-a06b-23f6d98fdef4\"]; \"@\" gone once read: true"
+  },
+  {
+    "id": "chat-voice",
+    "criterion": "Voice messages: record in the message box, send; the other laptop shows the length and plays it",
+    "pass": true,
+    "evidence": "voice message on laptop A after 106 ms (audio/webm, 6717 bytes, 2.3 s, shown \"0:02\"); played on A: 1.27 s in 1.3 s"
+  },
+  {
+    "id": "owner-call",
+    "criterion": "Owners can call the clinic from their page at any time (or only in opening hours if set): it rings the staff chosen to answer, shows who is calling, and audio flows",
+    "pass": true,
+    "evidence": "any time by default, and with OWNER_CALLS_HOURS_ONLY=1 Sat 6 PM open, 4:59 PM, 10 PM and Thursday closed: true; Admin's laptop rang 55 ms after the owner pressed Call (3166 ms in all): \"سم مكالمة عميل سارة محمود 🐾 Coco، مشمش سارة محمود يتصل بالعيادة\"; connected: true; audio from the owner: 6922 bytes in 2.5 s; ended when the owner hung up: true"
+  },
+  {
+    "id": "owner-call-missed",
+    "criterion": "A customer call nobody takes: the owner is told (with WhatsApp to the clinic), and the people who answer calls get a missed-call notice to call back",
+    "pass": true,
+    "evidence": "owner's page said \"لا يوجد من يرد الآن. أرسل للعيادة رسالة واتساب، أو حاول بعد دقائق.\"; notice: {\"pets\":\"Coco، مشمش\",\"owner\":\"سارة محمود\",\"phone\":\"01223344556\",\"owner_id\":\"1c380994-4041-4d30-8461-a45cebaac76c\"}; on the Admin's bell: true"
+  },
+  {
+    "id": "lab-extranet",
+    "criterion": "The Admin gives the lab doctor an account; on the purple lab extranet they choose a password, see the vet's request, upload a PDF that is read into results, and the results and report reach the server, the laptop, the vet and the owner's page",
+    "pass": true,
+    "evidence": "account made on laptop A and on the server: true; invite has the /lab link and temporary password: true; request listed on the extranet: true; read from the PDF: ALT (GPT)=85, AST (GOT)=120, Urea (BUN)=62, Creatinine=2.4, WBC=12.5, Sodium=; saved 5 results + report (LAB, bytes on server: true); request DONE; audit rows by the lab: 9; on laptop A: true; vet notified: true; report button on the pet's Lab results: true; owner's page: true; page errors: 0"
+  },
+  {
+    "id": "lab-extranet-locked",
+    "criterion": "A lab account can't use the app's sign-in, can't be posted for by another site, and stops working when the Admin switches it off",
+    "pass": true,
+    "evidence": "app sign-in with the lab account → 401; POST without the page's header → 403; switched off on laptop A → on the server: true; lab doctor's session then → 401"
+  },
+  {
+    "id": "consent-sent-home",
+    "criterion": "A consent form is sent to the owner instead of signed at the clinic: on their page they download it (PDF), upload a photo of the signed page, and the clinic is told, checks it and accepts it",
+    "pass": true,
+    "evidence": "\"send it\" is the default: true; on the owner's page: true; PDF made on laptop A and downloadable: true; form as a page: 200, has the procedure: true; home card: 1; after the upload: RECEIVED via OWNER_PAGE, file DOCUMENT (bytes on server: true), audit: true; Admin told: true; on laptop A: true, on the dashboard: true, photo shown: true; accepted by the Admin: SIGNED; owner sees it signed with their copy: true; page errors: 0"
+  },
+  {
+    "id": "consent-sent-home-locked",
+    "criterion": "Only that owner can send it back, only a photo or PDF, only while it waits; a sent form is never reworded, only the server marks one received, and a signed one never changes",
+    "pass": true,
+    "evidence": "another owner's link → 404; a file that isn't a photo or PDF → 400; after it was accepted → 404; rewording the signed form: signed consent forms cannot be changed; reopening it: signed consent forms cannot be changed; assistant sends a form: accepted; rewording it while it waits: a consent form sent to the owner cannot be reworded: cancel it and make a new one; a device marking it received: that consent form step is not allowed; cancelling it: accepted; \"signed\" without a signature: a consent form is signed on screen, or sent to the owner to sign"
   },
   {
     "id": "offline-both",
     "criterion": "Both laptops work with no internet; after reconnecting they end with the same data (Phase 2 \"done when\")",
     "pass": true,
-    "evidence": "laptops A and B identical in all 13 tables after 3 s; owner X: phone from A + address from B (both kept); owner Y notes: \"Note from laptop B (later)\" (the later edit); offline invoices TMP-6ce5-MXOHZAVW / TMP-0508-MXOHZB7K got real numbers, none left temporary, no duplicates"
+    "evidence": "laptops A and B identical in all 13 tables after 3 s; owner X: phone from A + address from B (both kept); owner Y notes: \"Note from laptop B (later)\" (the later edit); offline invoices TMP-4fe7-MXRUQRGE / TMP-7651-MXRUQRRZ got real numbers, none left temporary, no duplicates"
   },
   {
     "id": "offline-author",
@@ -153,13 +417,13 @@
     "id": "clock",
     "criterion": "A device clock set in the future cannot win every edit; devices are told the server time to correct their own",
     "pass": true,
-    "evidence": "stored edit time capped (2026-12-15T09:28:02), so the later edit won: \"a normal later edit\"; server time sent to devices: 2026-12-15T09:27:02.475Z"
+    "evidence": "stored edit time capped (2026-12-17T17:48:37), so the later edit won: \"a normal later edit\"; server time sent to devices: 2026-12-17T17:47:37.805Z"
   },
   {
     "id": "web-offline",
     "criterion": "The phone / browser app opens without a connection and shows the clinic’s records",
     "pass": true,
-    "evidence": "with the server unreachable the app reopened in 1054 ms, signed in, 19 owners listed"
+    "evidence": "with the server unreachable the app reopened in 1267 ms, signed in, 22 owners listed"
   },
   {
     "id": "files",
@@ -169,9 +433,15 @@
   },
   {
     "id": "hours",
-    "criterion": "Working days and hours set by the Admin on one laptop apply on the other",
+    "criterion": "Working days and hours set by the Admin apply on the other laptop and to online booking",
     "pass": true,
-    "evidence": "Friday closed on laptop A → on the server: true; on laptop B 0 s later; laptop B's Friday appointments say the clinic is closed: true"
+    "evidence": "before: the published hours (17:00–22:00); Wednesday closed and Thursday 10:00–12:00 on laptop A → server: true; laptop B 0 s later: Wednesday says closed: true, Thursday rows 10:00, 11:00; online booking: 0 Wednesdays offered, Thursdays 10:00–11:40; hours shown on the booking pages: Wednesday closed, Thursday 10:00–12:00"
+  },
+  {
+    "id": "videos-builtin",
+    "criterion": "\"How to use\": the lab module guides that come with the app play on a phone from the clinic server; nothing else is served from there",
+    "pass": true,
+    "evidence": "phone plays and seeks the guide: {\"duration\":290.333333,\"at\":3}; byte range → 206 (100 bytes); /how-to/../package.json → 404"
   },
   {
     "id": "videos",
@@ -183,13 +453,19 @@
     "id": "backup",
     "criterion": "The nightly backup copies every record off-site (and the files once), keeps one on the volume, and the Admin can download one",
     "pass": true,
-    "evidence": "backup of 2026-12-15: 206 of 206 records in the off-site bucket (signed requests), the X-ray copied too: true; volume copies: db-2026-12-15.json.gz; Admin download holds 206 records; an Assistant asking for a backup → 403"
+    "evidence": "backup of 2026-12-17: 389 of 389 records in the off-site bucket (signed requests), the X-ray copied too: true; volume copies: db-2026-12-17.json.gz; Admin download holds 389 records; an Assistant asking for a backup → 403"
   },
   {
     "id": "restore",
     "criterion": "Restore tested (SCOPE §7.7): a new server is rebuilt from the off-site backup; laptops give back the work done since, and stay signed in",
     "pass": true,
-    "evidence": "database and volume replaced by empty ones; server rebuilt from the bucket with 206 records (backup had 206; 208 before the disaster) in 2 s; the owner added after the backup came back from laptop A: true; the X-ray restored from the bucket: true; laptops identical again: true; Admin sign-in → 200; laptops still signed in: 2/2"
+    "evidence": "database and volume replaced by empty ones; server rebuilt from the bucket with 389 records (backup had 389; 391 before the disaster) in 2 s; the owner added after the backup came back from laptop A: true; the X-ray restored from the bucket: true; laptops identical again: true; Admin sign-in → 200; laptops still signed in: 2/2"
+  },
+  {
+    "id": "chat-restore",
+    "criterion": "The chat is in the nightly backup: after a restore every message and chat file is back",
+    "pass": true,
+    "evidence": "chat messages after the restore: 11 (before the disaster: 11); the chat PDF downloads again: true (6 ms)"
   },
   {
     "id": "videos-restore",
@@ -202,6 +478,30 @@
     "criterion": "The web app can be installed on an Android phone (SCOPE §7.8): manifest, icons, offline service worker",
     "pass": true,
     "evidence": "Chrome's installability errors: none; manifest errors: 0; http://127.0.0.1:8788/manifest.webmanifest"
+  },
+  {
+    "id": "chromebook-install",
+    "criterion": "Chromebook: the web app installs as an app (own window, shelf shortcuts, one window, store pictures)",
+    "pass": true,
+    "evidence": "installability errors: none; orientation lock: none; shortcuts: New visit, New owner, Appointments, Invoices; launch: {\"client_mode\":[\"focus-existing\",\"auto\"]}; screenshots served: 2/2"
+  },
+  {
+    "id": "chromebook-use",
+    "criterion": "Chromebook: laptop layout, named as a Chromebook, install banner, Ctrl+K search, This device in Settings",
+    "pass": true,
+    "evidence": "sidebar: true, phone bar: false; server device name Chromebook: true; banner: \"Install on this Chromebook\", Chrome prompt shown: true; Ctrl+K → search: true; This device: \"This device / Device / Chromebook\""
+  },
+  {
+    "id": "chromebook-one-window",
+    "criterion": "Chromebook: a second window waits; \"Use it here\" moves the clinic over with nothing lost",
+    "pass": true,
+    "evidence": "second tab blocked: true; first window stepped aside: true; owner saved just before is in the new window: true; and on the server: true"
+  },
+  {
+    "id": "chromebook-update",
+    "criterion": "Chromebook: a new deploy is offered while the app is open, and Reload brings it in",
+    "pass": true,
+    "evidence": "update offered: true; banner gone after reload: true; page errors: none"
   },
   {
     "id": "offline-signin",
@@ -219,7 +519,13 @@
     "id": "restart",
     "criterion": "After restarting, the laptop is still signed in to its clinic server and keeps everyone’s records",
     "pass": true,
-    "evidence": "signed in again automatically as Admin, synced; owners: 22; after Sign out the sign-in screen shows server 127.0.0.1:8788"
+    "evidence": "signed in again automatically as Admin, synced; owners: 26; after Sign out the sign-in screen shows server 127.0.0.1:8788"
+  },
+  {
+    "id": "server-behind",
+    "criterion": "A server older than the app does not make new records vanish: they wait on the laptop and go up once the server is updated",
+    "pass": true,
+    "evidence": "badge on the old server: \"تحديث\"; drug still on the laptop: true; reached the updated server: true"
   },
   {
     "id": "admin-recovery",

@@ -5,6 +5,7 @@
 // originals, and every desktop app keeps a copy.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { filesDir } from './files.mjs';
@@ -61,9 +62,24 @@ export function pruneVideos(clinicId, activeIds) {
   return n;
 }
 
+// Built-in videos (the lab module guides in docs/how-to/, 15 Dec 2026): part of the code, served to anyone signed in
+// or not at /how-to/<file> (they show only the demo clinic). Only the .mp4 files of that folder.
+const BUILTIN_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'how-to');
+const BUILTIN_NAME = /^[a-z0-9][a-z0-9-]*\.mp4$/;
+/** Answer GET/HEAD /how-to/<file>; false if it isn't one of the built-in videos. */
+export function sendBuiltinVideo(req, res, name) {
+  if (!BUILTIN_NAME.test(name) || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+  const file = path.join(BUILTIN_DIR, name);
+  if (!fs.existsSync(file)) return false;
+  sendFile(req, res, file, 'video/mp4', { 'Cache-Control': 'public, max-age=86400' });
+  return true;
+}
+
 /** Send the file, or the byte range the player asked for. */
 export function sendVideo(req, res, clinicId, id, mime, headers) {
-  const file = fileOf(clinicId, id);
+  sendFile(req, res, fileOf(clinicId, id), mime, headers);
+}
+function sendFile(req, res, file, mime, headers) {
   const size = fs.statSync(file).size;
   const base = { 'Content-Type': mime || 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', ...headers };
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim());

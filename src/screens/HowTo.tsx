@@ -1,5 +1,6 @@
 // "How to use" (change request, 15 Dec 2026): training videos for the staff, in two groups: using the app, and the
-// lab. Everyone can watch; the Admin adds, renames, replaces and removes them. Files: src/lib/videos.ts.
+// lab. Everyone can watch; the Admin adds, renames, replaces and removes them. Files: src/lib/videos.ts. The lab
+// module guides come with the app (BUILTIN_VIDEOS) and can't be removed.
 import { useEffect, useState } from 'react';
 import { useApp, useQuery } from '../lib/app';
 import { addHelpVideo, archiveHelpVideo, listHelpVideos, replaceHelpVideo, updateHelpVideo } from '../db/repo';
@@ -8,7 +9,7 @@ import { VIDEO_CATEGORIES, type HelpVideo, type VideoCategory } from '../db/type
 import { Confirm, Dialog, Field, Icon } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { isDesktop } from '../lib/platform';
-import { MAX_VIDEO_BYTES, forgetVideo, keepVideo, openInPlayer, pickVideo, syncVideos, useVideoFiles, videoSrc, waitingUpload, type PickedVideo } from '../lib/videos';
+import { BUILTIN_VIDEOS, MAX_VIDEO_BYTES, builtinSrc, hasBuiltinVideos, forgetVideo, keepVideo, openInPlayer, pickVideo, syncVideos, useVideoFiles, videoSrc, waitingUpload, type BuiltinVideo, type PickedVideo } from '../lib/videos';
 import { isOnlineLinked, serverUrl, syncNow } from '../sync/engine';
 
 export function HowTo() {
@@ -21,28 +22,22 @@ export function HowTo() {
   }, []);
   return (
     <div className="page">
-      <PageHead title={t('howto.title')} sub={t('howto.sub')}>
-        {isAdmin && (
-          <button className="btn primary" onClick={() => setAdding('APP')}>
-            <Icon name="plus" /> {t('howto.add')}
-          </button>
-        )}
-      </PageHead>
+      <PageHead title={t('howto.title')} sub={t('howto.sub')} />
       {VIDEO_CATEGORIES.map((cat) => {
         const list = videos.filter((v) => v.category === cat);
+        const builtins = hasBuiltinVideos ? BUILTIN_VIDEOS.filter((b) => b.category === cat) : [];
+        const count = list.length + builtins.length;
         return (
           <section key={cat} className="section">
             <header>
-              <h2>{t(`howto.cat.${cat}`)}</h2>
-              <span className="count">{list.length || ''}</span>
+              <h2>{t(`howto.cat.${cat}`)} <span className="count">{count || ''}</span></h2>
+              {isAdmin && <button className="btn sm" onClick={() => setAdding(cat)}><Icon name="plus" /> {t('howto.add')}</button>}
             </header>
-            {list.length === 0 ? (
-              <div className="empty row">
-                <span className="spacer">{isAdmin ? t('howto.emptyAdmin') : t('howto.empty')}</span>
-                {isAdmin && <button className="btn sm" onClick={() => setAdding(cat)}><Icon name="plus" /> {t('howto.add')}</button>}
-              </div>
+            {count === 0 ? (
+              <p className="empty">{isAdmin ? t('howto.emptyAdmin') : t('howto.empty')}</p>
             ) : (
               <div className="videos">
+                {builtins.map((b) => <BuiltinCard key={b.key} b={b} />)}
                 {list.map((v) => <VideoCard key={v.id} v={v} onEdit={() => setEditing(v)} />)}
               </div>
             )}
@@ -52,6 +47,43 @@ export function HowTo() {
       {adding && <VideoDialog category={adding} onClose={() => setAdding(null)} />}
       {editing && <VideoDialog video={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/** A video that comes with the app: in the app's language, with a switch to the other one. */
+function BuiltinCard({ b }: { b: BuiltinVideo }) {
+  const { t, locale } = useApp();
+  const [inLang, setInLang] = useState<'ar' | 'en'>(locale === 'en' ? 'en' : 'ar');
+  const [broken, setBroken] = useState(false);
+  const src = builtinSrc(b.files[inLang]);
+  return (
+    <article className="video-card builtin">
+      <div className="player">
+        {src && !broken ? (
+          <video key={src} src={src} controls preload="metadata" playsInline controlsList="nodownload" onError={() => setBroken(true)} />
+        ) : (
+          <div className="placeholder">
+            <Icon name="play" />
+            <span>{broken ? (serverUrl() || isDesktop ? t('howto.cantPlay') : t('howto.offline')) : t('howto.notHere')}</span>
+          </div>
+        )}
+      </div>
+      <div className="meta">
+        <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <b className="spacer">{t(`howto.builtinVideos.${b.key}.title`)}</b>
+          <span className="seg" role="group">
+            {(['ar', 'en'] as const).map((l) => (
+              <button key={l} type="button" className={l === inLang ? 'on' : ''} aria-pressed={l === inLang} lang={l}
+                onClick={() => { setInLang(l); setBroken(false); }}>
+                {t(`howto.inLang.${l}`)}
+              </button>
+            ))}
+          </span>
+        </div>
+        <p className="muted small">{t(`howto.builtinVideos.${b.key}.desc`)}</p>
+        <div className="faint small">{t('howto.builtin')}</div>
+      </div>
+    </article>
   );
 }
 

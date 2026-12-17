@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
 import { useApp, useQuery } from '../lib/app';
 import {
-  getSettings, importOwnersPets, listPriceItems, listUsers, listVaccineTypes, resetPassword, savePriceItem, saveSettings, saveUser, saveVaccineType,
+  getSettings, importOwnersPets, listPriceItems, listStaff, listVaccineTypes, resetPassword, savePriceItem, saveSettings, saveUser, saveVaccineType,
   tableRows, tempPassword, type ImportRow,
 } from '../db/repo';
 import { exportBytes, restoreFrom } from '../db/core';
@@ -15,34 +15,53 @@ import { Confirm, Dialog, Field, Icon, imageToDataUrl } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { SyncPanel } from '../components/SyncBadge';
 import { ServerBackupPanel } from '../components/ServerBackup';
-import { UpdatesSection } from '../components/Updates';
+import { UpdatesSection, useUpdateState } from '../components/Updates';
+import { useWebUpdate } from '../lib/webUpdate';
+import { ThisDeviceSection } from '../components/ThisDevice';
 import { InviteDialog } from '../components/Account';
+import { LabAccountsTab } from '../components/LabAccounts';
 import { DevicesTab } from '../components/Devices';
+import { OnlineBookingSection } from '../components/OnlineBooking';
 import { serverUrl } from '../sync/engine';
-import { PRICE_CATEGORIES, ROLES, SPECIES, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
-import { WEEK_ORDER, anyOpenDay, clock, parseHours, span, stringifyHours, validDay, weekdayName, type DayHours, type WeekHours } from '../lib/hours';
+import { ActivityTab } from './Activity';
+import { WhatsAppTab } from '../components/WhatsAppAuto';
+import { WEEK_ORDER, DEFAULT_HOURS, anyOpenDay, clock, parseHours, span, stringifyHours, validDay, weekdayName, type DayHours, type WeekHours } from '../lib/hours';
+import { PRICE_CATEGORIES, ROLES, SPECIES, highestRole, userRoles, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
 
-type Tab = 'clinic' | 'hours' | 'prices' | 'vaccines' | 'users' | 'devices' | 'data';
+type Tab = 'clinic' | 'hours' | 'updates' | 'users' | 'lab' | 'devices' | 'whatsapp' | 'activity' | 'data';
+// Moved out of Settings (7 Nov 2026): old links still land in the right place.
+const MOVED: Record<string, string> = { prices: '/prices', vaccines: '/stock/vaccines', drugs: '/stock/drugs', templates: '/templates' };
 
 export function Settings() {
   const { t } = useApp();
+  const desktopReady = useUpdateState()?.status === 'ready';
+  const webReady = useWebUpdate().status === 'ready';
+  const updateReady = desktopReady || webReady;
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') as Tab) || 'clinic';
+  if (MOVED[tab]) return <Navigate to={MOVED[tab]} replace />;
   return (
     <div className="page">
-      <PageHead title={t('settings.title')} />
+      <PageHead title={t('settings.title')}>
+        {/* The How to use videos: in the sidebar on a computer; phones have no sidebar, so the way there is here. */}
+        <Link className="btn" to="/how-to"><Icon name="help" /> {t('nav.howto')}</Link>
+      </PageHead>
       <div className="tabs" style={{ marginTop: -18, marginBottom: 18 }}>
-        {(['clinic', 'hours', 'prices', 'vaccines', 'users', ...(serverUrl() ? ['devices'] : []), 'data'] as Tab[]).map((k) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>{t(`settings.${k}`)}</button>
+        {(['clinic', 'hours', ...(isDesktop || __CLOUD__ ? ['updates'] : []), 'users', 'lab', ...(serverUrl() ? ['devices', 'whatsapp'] : []), 'activity', 'data'] as Tab[]).map((k) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>
+            {k === 'whatsapp' ? t('waAuto.tab') : k === 'lab' ? t('labAccounts.tab') : t(`settings.${k}`)}{k === 'updates' && updateReady ? <span className="dot-badge" aria-label={t('updates.readyShort')} /> : null}
+          </button>
         ))}
       </div>
       <div key={tab} className="tab-enter">
         {tab === 'clinic' && <ClinicTab />}
         {tab === 'hours' && <HoursTab />}
-        {tab === 'prices' && <PricesTab />}
-        {tab === 'vaccines' && <VaccinesTab />}
+        {tab === 'updates' && (__CLOUD__ ? <ThisDeviceSection /> : <UpdatesSection />)}
         {tab === 'users' && <UsersTab />}
+        {tab === 'lab' && <LabAccountsTab />}
         {tab === 'devices' && <DevicesTab />}
+        {tab === 'whatsapp' && <WhatsAppTab />}
+        {tab === 'activity' && <ActivityTab />}
         {tab === 'data' && <DataTab />}
       </div>
     </div>
@@ -55,6 +74,7 @@ function ClinicTab() {
   const [f, setF] = useState<ClinicSettings>(s);
   const set = <K extends keyof ClinicSettings>(k: K, v: ClinicSettings[K]) => setF({ ...f, [k]: v });
   return (
+    <>
     <form
       style={{ maxWidth: 720 }}
       onSubmit={(e) => {
@@ -87,10 +107,12 @@ function ClinicTab() {
       </div>
       <div className="actionbar"><button className="btn primary">{t('common.save')}</button></div>
     </form>
+    <OnlineBookingSection />
+    </>
   );
 }
 
-/** Working days and hours (Admin). Appointments use them; booking outside them asks first. */
+/** Working days and hours (Admin). Appointments, online booking and the clinic page use them. */
 function HoursTab() {
   const { t, toast, locale, fmt } = useApp();
   const s = useQuery(getSettings);
@@ -100,7 +122,7 @@ function HoursTab() {
   const hoursBefore = (day: number): DayHours => {
     const order = WEEK_ORDER.slice(0, WEEK_ORDER.indexOf(day)).reverse().concat(WEEK_ORDER.slice(WEEK_ORDER.indexOf(day) + 1));
     const from = order.map((d) => w[d]).find((d): d is DayHours => !!d && validDay(d));
-    return from ? { ...from } : { open: '09:00', close: '22:00' };
+    return from ? { ...from } : { ...(DEFAULT_HOURS.find((d): d is DayHours => !!d) ?? { open: '17:00', close: '22:00' }) };
   };
   const first = WEEK_ORDER.map((d) => w[d]).find((d): d is DayHours => !!d);
   const bad = w.some((d) => d && !validDay(d));
@@ -154,14 +176,16 @@ function HoursTab() {
   );
 }
 
-function PricesTab() {
+export function PricesTab() {
   const { t, fmt } = useApp();
+  const nav = useNavigate();
   const rows = useQuery(() => listPriceItems());
   const [edit, setEdit] = useState<Partial<PriceItem> | null>(null);
   return (
     <>
       <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name_en: '', name_ar: '', category: 'OTHER', unit_price: 0, is_active: 1 })}><Icon name="plus" /> {t('settings.addPrice')}</button>
+        <button className="btn" onClick={() => nav('/stock')}><Icon name="box" /> {t('stock.title')}</button>
+        <button className="btn primary" onClick={() => setEdit({ name_en: '', name_ar: '', category: 'OTHER', unit_price: 0, is_active: 1, track_stock: 0, low_stock: null })}><Icon name="plus" /> {t('settings.addPrice')}</button>
       </div>
       <div className="tablewrap">
       <table className="t">
@@ -183,14 +207,17 @@ function PricesTab() {
 
 function PriceDialog({ item, onClose }: { item: Partial<PriceItem>; onClose: () => void }) {
   const { t, toast } = useApp();
-  const [f, setF] = useState({ ...item, price: String((item.unit_price ?? 0) / 100) });
+  const [f, setF] = useState({ ...item, price: String((item.unit_price ?? 0) / 100), low: item.low_stock?.toString() ?? '' });
   return (
     <Dialog
       title={t('settings.prices')}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={!f.name_en || !f.name_ar} onClick={() => {
-          savePriceItem({ name_en: f.name_en!, name_ar: f.name_ar!, category: f.category!, unit_price: Math.round(Number(f.price) * 100) || 0, is_active: f.is_active ? 1 : 0 }, item.id);
+          savePriceItem({
+            name_en: f.name_en!, name_ar: f.name_ar!, category: f.category!, unit_price: Math.round(Number(f.price) * 100) || 0, is_active: f.is_active ? 1 : 0,
+            track_stock: f.track_stock ? 1 : 0, low_stock: f.low.trim() === '' ? null : Number(f.low.replace(',', '.')),
+          }, item.id);
           toast(t('app.saved')); onClose();
         }}>{t('common.save')}</button></>}
     >
@@ -204,12 +231,18 @@ function PriceDialog({ item, onClose }: { item: Partial<PriceItem>; onClose: () 
         </Field>
         <Field label={t('settings.price')}><input type="number" min="0" step="0.01" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
         <label className="check"><input type="checkbox" checked={!!f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked ? 1 : 0 })} /> {t('common.active')}</label>
+        <label className="check"><input type="checkbox" checked={!!f.track_stock} onChange={(e) => setF({ ...f, track_stock: e.target.checked ? 1 : 0 })} /> {t('stock.track')}</label>
+        {!!f.track_stock && (
+          <Field label={t('stock.lowAt')} hint={t('stock.lowHint')}>
+            <input type="number" min="0" step="any" value={f.low} onChange={(e) => setF({ ...f, low: e.target.value })} />
+          </Field>
+        )}
       </div>
     </Dialog>
   );
 }
 
-function VaccinesTab() {
+export function VaccinesTab() {
   const { t } = useApp();
   const rows = useQuery(() => listVaccineTypes());
   const [edit, setEdit] = useState<Partial<VaccineType> | null>(null);
@@ -271,12 +304,13 @@ function VaccineDialog({ item, onClose }: { item: Partial<VaccineType>; onClose:
 
 function UsersTab() {
   const { t } = useApp();
-  const rows = useQuery(listUsers);
+  const rows = useQuery(listStaff);
   const [edit, setEdit] = useState<Partial<User> | null>(null);
-  const [invite, setInvite] = useState<{ person: Pick<User, 'name' | 'email' | 'role'>; password: string } | null>(null);
+  const [invite, setInvite] = useState<{ person: Pick<User, 'name' | 'email' | 'role' | 'roles'>; password: string } | null>(null);
   return (
     <>
       <p className="muted small" style={{ marginTop: 0 }}>{t('settings.roleHint')}</p>
+      <p className="note" style={{ marginTop: 0 }}>👑 {t('settings.adminHint')}</p>
       <div className="row end" style={{ marginBottom: 10 }}>
         <button className="btn primary" onClick={() => setEdit({ name: '', email: '', role: 'ASSISTANT', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('settings.addUser')}</button>
       </div>
@@ -286,7 +320,7 @@ function UsersTab() {
         <tbody>
           {rows.map((u) => (
             <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} onClick={() => setEdit(u)}>
-              <td><b>{u.name}</b></td><td className="ltr">{u.email}</td><td>{t(`roles.${u.role}`)}</td><td>{u.locale === 'ar' ? 'العربية' : 'English'}</td>
+              <td><b>{u.name}</b></td><td className="ltr">{u.email}</td><td>{userRoles(u).map((r) => t(`roles.${r}`)).join(' · ')}</td><td>{u.locale === 'ar' ? 'العربية' : 'English'}</td>
               <td>{u.is_active ? t('common.active') : t('common.inactive')}{u.is_active && u.must_change_password ? <span className="muted small"> · {t('settings.mustChange')}</span> : null}</td>
             </tr>
           ))}
@@ -299,10 +333,11 @@ function UsersTab() {
   );
 }
 
-function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose: () => void; onInvite: (person: Pick<User, 'name' | 'email' | 'role'>, password: string) => void }) {
+function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose: () => void; onInvite: (person: Pick<User, 'name' | 'email' | 'role' | 'roles'>, password: string) => void }) {
   const { t, toast } = useApp();
   // A new person gets a temporary password (shown, so it can be sent); they choose their own at first sign-in.
   const [f, setF] = useState({ ...item, password: item.id ? '' : tempPassword() });
+  const [roles, setRoles] = useState<Role[]>(() => (item.id ? userRoles(item as User) : [item.role ?? 'ASSISTANT']));
   const [err, setErr] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   return (
@@ -310,11 +345,11 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
       title={t('settings.users')}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn primary" disabled={!f.name || !f.email} onClick={() => {
+        <button className="btn primary" disabled={!f.name || !f.email || !roles.length} onClick={() => {
           try {
-            saveUser({ name: f.name!, email: f.email!, role: f.role as Role, locale: f.locale as 'ar' | 'en', is_active: !!f.is_active, password: f.password || undefined }, item.id);
+            saveUser({ name: f.name!, email: f.email!, roles, locale: f.locale as 'ar' | 'en', is_active: !!f.is_active, password: f.password || undefined, answers_calls: !!f.answers_calls }, item.id);
             toast(t('app.saved'));
-            if (f.password) onInvite({ name: f.name!, email: f.email!, role: f.role as Role }, f.password);
+            if (f.password) onInvite({ name: f.name!, email: f.email!, role: highestRole(roles), roles: roles.join(',') }, f.password);
             else onClose();
           } catch (e) {
             const m = String((e as Error).message);
@@ -326,10 +361,14 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
       <div className="grid g2">
         <Field label={t('settings.userName')}><input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
         <Field label={t('settings.email')}><input type="email" className="ltr" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label={t('settings.role')}>
-          <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-            {ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
-          </select>
+        <Field label={t('settings.roles')} hint={t('settings.rolesHint')} group>
+          <div className="row role-checks">
+            {ROLES.map((r) => (
+              <label key={r} className="check">
+                <input type="checkbox" checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? ROLES.filter((x) => x === r || roles.includes(x)) : roles.filter((x) => x !== r))} /> {t(`roles.${r}`)}
+              </label>
+            ))}
+          </div>
         </Field>
         <Field label={t('settings.locale')}>
           <select value={f.locale} onChange={(e) => setF({ ...f, locale: e.target.value as 'ar' | 'en' })}>
@@ -347,6 +386,8 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
           </Field>
         )}
         <label className="check"><input type="checkbox" checked={!!f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked ? 1 : 0 })} /> {t('common.active')}</label>
+        {/* Owners calling the clinic from their page ring the people ticked here (in opening hours). */}
+        <label className="check span2"><input type="checkbox" name="answers-calls" checked={!!f.answers_calls} onChange={(e) => setF({ ...f, answers_calls: e.target.checked ? 1 : 0 })} /> <span>{t('settings.answersCalls')}<br /><span className="muted small">{t('settings.answersCallsHint')}</span></span></label>
       </div>
       {confirmReset && item.id && (
         <Confirm
@@ -357,7 +398,7 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
           onClose={() => setConfirmReset(false)}
           onConfirm={() => {
             const pw = resetPassword(item.id!);
-            onInvite({ name: item.name!, email: item.email!, role: item.role as Role }, pw);
+            onInvite({ name: item.name!, email: item.email!, role: item.role as Role, roles: item.roles ?? null }, pw);
           }}
         />
       )}
@@ -422,9 +463,9 @@ function DataTab() {
   };
   const template = async () => {
     const ws = XLSX.utils.aoa_to_sheet([
-      ['owner_full_name', 'owner_phone', 'owner_whatsapp', 'owner_email', 'owner_address', 'owner_notes', 'pet_name', 'species', 'breed', 'sex', 'is_neutered', 'date_of_birth', 'dob_is_estimate', 'color', 'microchip_no', 'pet_notes'],
-      ['Mona Hassan', '01012345678', '', 'mona@example.com', 'Heliopolis', '', 'Luna', 'CAT', 'Persian', 'FEMALE', 'yes', '2022-05-14', 'no', 'White', '', ''],
-      ['Mona Hassan', '01012345678', '', '', '', '', 'Max', 'DOG', 'Golden Retriever', 'MALE', 'no', '2020-01-01', 'yes', 'Golden', '', ''],
+      ['owner_full_name', 'owner_phone', 'owner_whatsapp', 'owner_email', 'owner_address', 'owner_notes', 'pet_name', 'species', 'breed', 'sex', 'is_neutered', 'date_of_birth', 'dob_is_estimate', 'color', 'eye_color', 'microchip_no', 'pet_notes'],
+      ['Mona Hassan', '01012345678', '', 'mona@example.com', 'Heliopolis', '', 'Luna', 'CAT', 'Persian', 'FEMALE', 'yes', '2022-05-14', 'no', 'White', 'BLUE', '', ''],
+      ['Mona Hassan', '01012345678', '', '', '', '', 'Max', 'DOG', 'Golden Retriever', 'MALE', 'no', '2020-01-01', 'yes', 'Golden', 'DARK_BROWN', '', ''],
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'owners-pets');
@@ -437,7 +478,7 @@ function DataTab() {
     const wb = XLSX.read(f.bytes, { type: 'array' });
     const rows = XLSX.utils.sheet_to_json<ImportRow>(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: true });
     const r = importOwnersPets(rows);
-    setResult(`${t('settings.importResult', { owners: r.owners, pets: r.pets, skipped: r.skipped.length })}${r.skipped.length ? `\n${r.skipped.map((s) => `#${s.row}: ${s.reason}`).join('\n')}` : ''}`);
+    setResult(`${t('settings.importResult', { owners: r.owners, pets: r.pets, skipped: r.skipped.length })}${r.skipped.length ? `\n${r.skipped.map((s) => `#${s.row}: ${s.reason}`).join('\n')}` : ''}${r.notes.length ? `\n${t('settings.importNotes')}\n${r.notes.map((s) => `#${s.row}: ${s.reason}`).join('\n')}` : ''}`);
   };
 
   return (
@@ -446,7 +487,7 @@ function DataTab() {
       <ServerBackupPanel />
       <div className="form-section">
         <h2>{t('settings.export')}</h2>
-        <p className="muted small">{t('settings.exportHint')}</p>
+        <p className="muted small">{t(isDesktop ? 'settings.exportHint' : 'settings.exportHintWeb')}</p>
         <div className="row">
           <button className="btn primary" onClick={exportXlsx}>⬇ {t('settings.export')}</button>
           <button className="btn" onClick={exportCsv}>{t('settings.exportCsv')}</button>
@@ -461,7 +502,7 @@ function DataTab() {
       <div className="form-section">
         <h2>{t('settings.backup')}</h2>
         <p className="muted small">
-          {t('settings.backupHint')} {isDesktop && cfg && <code className="ltr">{cfg.backupDir}</code>}
+          {isDesktop ? <>{t('settings.backupHint')} {cfg && <code className="ltr">{cfg.backupDir}</code>}</> : t('settings.backupHintWeb')}
         </p>
         <div className="row">
           <button className="btn" onClick={backup}>💾 {t('settings.backup')}</button>
@@ -478,7 +519,6 @@ function DataTab() {
         </div>
         {result && <pre className="note" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{result}</pre>}
       </div>
-      {isDesktop && <UpdatesSection />}
       {restore && (
         <Confirm
           title={t('settings.restore')}
