@@ -12,7 +12,7 @@ The original plan (Next.js 15 + Prisma + Postgres on Railway + PWA) was replaced
 - Charts: `recharts` (weight chart) · receipt / pet summary: print CSS, A5 · export: SheetJS (xlsx/csv)
 - Packaging: `electron-builder` → Windows: NSIS installer + portable exe (`.github/workflows/windows.yml`, `windows-latest`) · macOS: universal dmg, ad-hoc signed via `build/mac-adhoc-sign.cjs`, not notarized (`.github/workflows/macos.yml`, `macos-latest`)
 - **macOS build (added 3 Nov 2026, so Ahmed can test on his MacBook):** same code, same features. Every change must keep working on both: no Windows-only or Mac-only paths/APIs in the renderer; anything OS-specific lives in `electron/main.cjs` behind `process.platform`. Mac data dir: `~/Library/Application Support/Animal Care Clinic/data/`. Mac needs its app menu (`macMenu()` in `main.cjs`) or copy/paste/quit shortcuts break
-- **Auto-update (added 3 Nov 2026):** every push to `main` → `.github/workflows/release.yml` builds both and publishes GitHub Release `v<major.minor>.<run number>` (repo is public, no token in the app). `electron/updater.cjs`: Windows = `electron-updater` (NSIS only; portable just notifies), Mac = own download → SHA-512 → `codesign --verify` → swap after quit (Squirrel.Mac needs a Developer ID). DB copied to `backups/clinic-before-update-*.sqlite` first. Toggle + "check now" in Settings → Data & backup. Don't rename release artifacts (`AnimalCareClinic-*`, no spaces) — the update feeds point at them
+- **Auto-update (added 3 Nov 2026):** every push to `main` → `.github/workflows/release.yml` builds both and publishes GitHub Release `v<major.minor>.<run number>` (repo is public, no token in the app). `electron/updater.cjs`: Windows = `electron-updater` (NSIS only; portable just notifies), Mac = own download → SHA-512 → `codesign --verify` → swap after quit (Squirrel.Mac needs a Developer ID). DB copied to `backups/clinic-before-update-*.sqlite` first. Toggle + "check now" in Settings → App updates. Don't rename release artifacts (`AnimalCareClinic-*`, no spaces) — the update feeds point at them
 - Browser build (`npm run build:web`) = clickable prototype with demo data in IndexedDB
 - Timezone: clinic PC local time (Africa/Cairo); currency EGP; dates shown `d MMM yyyy`
 
@@ -38,13 +38,15 @@ Routes are hash routes (`#/owners`) because the app loads from `file://`.
 | `/intake/new`, `/pets/[id]/intake`, `/visits/[id]/intake` | 5a Pre-diagnosis (Phase 5 change request; queue on the dashboard) |
 | `/appointments` (`?view=day\|week`) | 6 Appointments |
 | `/invoices`, `/invoices/[id]`, `/invoices/[id]/print` | 7 Invoices |
-| `/settings` (clinic, prices, vaccines, users, devices, export, clinic server) | 8 Settings — Admin only |
+| `/settings` (`?tab=` clinic, prices, vaccines · users, devices · data, sync, updates) | 8 Settings — Admin only |
 
 ## The one integration
 WhatsApp click-to-chat: `https://wa.me/<E164>?text=<encoded>` with templates in `lib/whatsapp.ts` (AR/EN): vaccination reminder, appointment reminder, invoice balance. Set `reminder_sent_at` when the button is clicked. **No WhatsApp Business API** — out of scope.
 
 ## UI
-- Clean, clinical, not a template: Plex Sans Arabic 400/600, 4px corners, rules not boxes, one accent colour = clinic brand (teal `#2e6f73` from the logo, to be confirmed). Light + dark via `prefers-color-scheme` + `data-theme`.
+- **Redesigned 22 Dec 2026.** One order on every screen: who/what this is (`PageHead`) → what needs doing now (`.strip`) → the detail (`Section` panels) → rare or destructive actions in the "⋯" `Menu`. The sidebar only navigates; the top bar (`Topbar.tsx`) has search, + New, bell and the account menu (language, theme, password, sign out), on phones too.
+- Clean, clinical, not a template: Plex Sans Arabic 400/600, white panels on a tinted canvas, one subject per panel, one accent colour = clinic brand (teal `#2e6f73` from the logo, to be confirmed). All colours, the five text sizes and spacing are tokens at the top of `src/styles.css`; don't add new ones. Light + dark via `prefers-color-scheme` + `data-theme`.
+- Icons: `Icon` (Lucide), never emoji. Details in a row: `Meta` (comma + `<bdi>`, so Arabic and English don't scramble), never strings joined with "·".
 - Mobile first: every form must be completable one-handed on a phone; primary action is a bottom sticky button on mobile.
 - Minimum fields to save a visit: pet, date, type. Everything else optional.
 

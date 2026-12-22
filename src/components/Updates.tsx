@@ -2,6 +2,7 @@
 // The work happens in electron/updater.cjs; this only shows its state and sends the user's choices.
 import { useEffect, useState } from 'react';
 import { useApp } from '../lib/app';
+import { Section } from './ui';
 import { isDesktop, updates, type UpdateState } from '../lib/platform';
 
 export function useUpdateState(): UpdateState | null {
@@ -66,16 +67,15 @@ export function UpdatesSection() {
   else if (st.status === 'error') line = t('updates.error', { e: st.error ?? '' });
 
   return (
-    <div className="form-section">
-      <h2>{t('updates.title')}</h2>
+    <Section title={t('updates.title')} icon="refresh">
       <p className="muted small">
         {t('updates.current')} <code className="ltr">{st.current}</code>
       </p>
       {st.reason && st.reason !== 'portable' ? (
         <div className="note warn">
-          <p style={{ margin: 0 }}>{t(`updates.reason_${st.reason}`)}</p>
+          <p>{t(`updates.reason_${st.reason}`)}</p>
           {st.appPath && (
-            <p className="small muted" style={{ margin: '6px 0 0' }}>
+            <p className="small muted">
               {t('updates.runningFrom')} <code className="ltr">{st.appPath}</code>
             </p>
           )}
@@ -99,6 +99,6 @@ export function UpdatesSection() {
           <button className="btn ghost" onClick={() => updates.openReleases()}>{t('updates.download')}</button>
         )}
       </div>
-    </div>
+    </Section>
   );
 }

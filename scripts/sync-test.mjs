@@ -137,7 +137,7 @@ async function signIn(d, email, password, { newPassword } = {}) {
   await d.win.locator('input[type=email]').fill(email);
   await d.win.locator('input[type=password]').fill(password);
   await d.win.locator('form button.signin').click();
-  await d.win.waitForSelector('.searchbox, .password-form', { timeout: 30_000 });
+  await d.win.waitForSelector('.topbar, .password-form', { timeout: 30_000 });
   // A temporary password from the Admin: the person must choose their own first.
   if (await d.win.locator('.password-form').count()) {
     if (!newPassword) throw new Error(`${email} was asked to choose a password`);
@@ -145,13 +145,14 @@ async function signIn(d, email, password, { newPassword } = {}) {
     await a.fill(newPassword);
     await b.fill(newPassword);
     await d.win.locator('.password-form .btn.primary').click();
-    await d.win.waitForSelector('.searchbox', { timeout: 10_000 });
+    await d.win.waitForSelector('.topbar', { timeout: 10_000 });
     return 'changed';
   }
   return 'in';
 }
 async function signOut(d) {
-  await d.win.locator('.side-foot button.linkbtn').last().click();
+  await d.win.locator('.account-btn').click();
+  await d.win.locator('.account .logout').click();
   await d.win.waitForSelector('form');
 }
 const go = (d, hash) => d.win.evaluate((h) => (location.hash = h), hash).then(() => sleep(250));
@@ -218,7 +219,7 @@ let inviteText = '';
 await step('admin adds users', async () => {
   for (const [name, email, role] of [['Dr. Assistant', 'doctor@test.local', 'DOCTOR'], ['Reception', 'desk@test.local', 'ASSISTANT']]) {
     await go(A, '#/settings?tab=users');
-    await A.win.locator('.pagehead + .tabs + .tab-enter .btn.primary, .tab-enter .row.end .btn.primary').first().click();
+    await A.win.locator('.tab-enter .section > header .btn.primary').first().click();
     const dlg = A.win.locator('.dialog');
     await dlg.locator('input[type=text]').first().fill(name);
     await dlg.locator('input[type=email]').fill(email);
@@ -254,8 +255,8 @@ await step('doctor signs in on the other laptop', async () => {
   await a.fill(DOCTOR_PW);
   await b.fill(DOCTOR_PW);
   await B.win.locator('.password-form .btn.primary').click();
-  await B.win.waitForSelector('.searchbox', { timeout: 10_000 });
-  const newVisit = await B.win.locator('.side .btn.primary').count();
+  await B.win.waitForSelector('.topbar', { timeout: 10_000 });
+  const newVisit = await B.win.locator('.pagehead .btn.primary').count();
   const settings = await B.win.locator('.nav a[href="#/settings"]').count();
   const synced = await until(async () => (await api('/api/login', { email: 'doctor@test.local', password: DOCTOR_PW, deviceId: 'test-check' })).status === 200, 10_000, 300);
   const oldFails = (await api('/api/login', { email: 'doctor@test.local', password: 'Welcome2026!', deviceId: 'test-check' })).status === 401;
@@ -286,7 +287,7 @@ await step('server enforces roles', async () => {
 
 await step('invoice numbers', async () => {
   await go(A, '#/invoices/new');
-  await A.win.locator('input[type=search]').first().fill('Sync Owner A');
+  await A.win.locator('.main input[type=search]').first().fill('Sync Owner A');
   await A.win.locator('.picker button').first().click();
   await A.win.locator('select').nth(1).selectOption({ index: 1 });
   await A.win.locator('.actionbar .btn.primary').click();
@@ -299,7 +300,7 @@ await step('invoice numbers', async () => {
 
 // ---------------------------------------------------------------- notifications (Phase 3)
 const tokens = {};
-const bell = async (d) => Number((await d.win.locator('.side-foot .bell .count').innerText({ timeout: 300 }).catch(() => '0')) || 0);
+const bell = async (d) => Number((await d.win.locator('.topbar .bell .count').innerText({ timeout: 300 }).catch(() => '0')) || 0);
 const notesFor = async (who) => (await api('/api/notifications?limit=50', null, tokens[who])).body.items ?? [];
 const nowIso = () => new Date().toISOString();
 let appt = null;
@@ -332,7 +333,7 @@ await step('notify: booking', async () => {
   const onB = await until(async () => (await bell(B)) > beforeB, 10_000, 100);
   const msB = Date.now() - t0;
   const onA = await until(async () => (await bell(A)) > beforeA, 10_000, 100);
-  await B.win.locator('.side-foot .bell').click();
+  await B.win.locator('.topbar .bell').click();
   const text = (await B.win.locator('.bell-panel li button.unread .text').first().innerText()).trim();
   await B.win.screenshot({ path: path.join(out, 'B-bell-open.png') });
   await B.win.keyboard.press('Escape');
@@ -411,7 +412,7 @@ await step('notify: preferences', async () => {
   const own = (await api('/api/sync/push', { changes: [{ tbl: 'users', id: deskId, op: 'upsert', at: nowIso(), cols: { notify_off: 'payment', updated_at: nowIso() } }] }, tokens.desk)).body;
   const sneaky = (await api('/api/sync/push', { changes: [{ tbl: 'users', id: deskId, op: 'upsert', at: nowIso(), cols: { role: 'ADMIN' } }] }, tokens.desk)).body;
   // The doctor switches visit notifications off in the bell on laptop B.
-  await B.win.locator('.side-foot .bell').click();
+  await B.win.locator('.topbar .bell').click();
   const visitBox = B.win.locator('.bell-panel .kinds label').nth(2).locator('input'); // queue, appointments, visits…
   await visitBox.uncheck();
   await B.win.keyboard.press('Escape');
@@ -448,7 +449,7 @@ await step('notify: visits', async () => {
 });
 
 await step('notify: read', async () => {
-  await B.win.locator('.side-foot .bell').click();
+  await B.win.locator('.topbar .bell').click();
   await B.win.locator('.bell-panel header .linkbtn').click();
   await B.win.keyboard.press('Escape');
   const r = await until(async () => (await api('/api/notifications', null, tokens.doctor)).body.unread === 0, 5_000);
@@ -585,7 +586,7 @@ async function editOwner(d, id, { phone, address, notes }) {
 }
 async function newInvoice(d, ownerName) {
   await go(d, '#/invoices/new');
-  await d.win.locator('input[type=search]').first().fill(ownerName);
+  await d.win.locator('.main input[type=search]').first().fill(ownerName);
   await d.win.locator('.picker button').first().click();
   await d.win.locator('select').nth(1).selectOption({ index: 1 });
   await d.win.locator('.actionbar .btn.primary').click();
@@ -714,12 +715,12 @@ await step('phase2: web app offline', async () => {
   await page.locator('input[type=email]').fill(ADMIN.email);
   await page.locator('input[type=password]').fill(ADMIN.password);
   await page.locator('form button.signin').click();
-  await page.waitForSelector('.searchbox', { timeout: 30_000 });
+  await page.waitForSelector('.topbar', { timeout: 30_000 });
   await sleep(1500);
   await stopServer();
   const t0 = Date.now();
   await page.reload();
-  const ok = await page.waitForSelector('.searchbox', { timeout: 15_000 }).then(() => true).catch(() => false);
+  const ok = await page.waitForSelector('.topbar', { timeout: 15_000 }).then(() => true).catch(() => false);
   await page.evaluate(() => (location.hash = '#/owners'));
   await sleep(500);
   const n = await page.locator('tbody tr.link').count();
@@ -887,13 +888,14 @@ await step('restart keeps sync', async () => {
   const A2 = await electron.launch({ executablePath: require('electron'), args: ['.', '--no-sandbox'], env: { ...process.env, SEED_DEMO: '0', CLINIC_DATA_DIR: A.dataDir, CLINIC_EXPORT_DIR: A.dataDir } });
   const win = await A2.firstWindow();
   // A linked laptop stays signed in (so it can notify from the tray after a restart, e.g. at Windows start-up).
-  await win.waitForSelector('.searchbox', { timeout: 20_000 });
-  const who = (await win.locator('.side-foot .who b').innerText()).trim();
+  await win.waitForSelector('.topbar', { timeout: 20_000 });
+  const who = (await win.locator('.account .who b').innerText()).trim();
   const synced = await until(async () => (await win.locator('.sync-badge.synced').count()) > 0, 20_000);
   await win.evaluate(() => (location.hash = '#/owners'));
   await sleep(500);
   const n = await win.locator('tbody tr.link').count();
-  await win.locator('.side-foot button.linkbtn').last().click();
+  await win.locator('.account-btn').click();
+  await win.locator('.account .logout').click();
   await win.waitForSelector('form');
   const host = await win.locator('.server-line b.ltr').innerText();
   check('restart', 'After restarting, the laptop is still signed in to its clinic server and keeps everyone’s records', host.includes('127.0.0.1') && n >= 8 && !!synced.v && who.length > 0,

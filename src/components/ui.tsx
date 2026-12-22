@@ -1,43 +1,130 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  Archive, Ban, Bell, Bird, Building2, CalendarDays, Cat, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cloud, Database, Dog, Download, Ellipsis,
+  Eye, EyeOff, FileText, HardDriveDownload, House, KeyRound, Languages, LogOut, Mail, MessageCircle, Monitor, MonitorSmartphone, Moon, PawPrint, Pencil, Phone,
+  Pill, Plus, Printer, Rabbit, ReceiptText, RefreshCw, Search, Send, Settings as SettingsIcon, Stethoscope, Sun, Syringe, Tag, Turtle, Upload, UserPlus,
+  UsersRound, X, type LucideIcon,
+} from 'lucide-react';
 import { useApp, useQuery } from '../lib/app';
 import { searchPets, type PetOption } from '../db/repo';
 import { openWhatsApp } from '../lib/whatsapp';
 
-// ---------- icons (inline, stroke) ----------
-const paths: Record<string, string> = {
-  home: 'M3 11l9-7 9 7M5 10v10h14V10',
-  users: 'M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM21 19v-1a4 4 0 00-3-3.9M16 3.1a3.5 3.5 0 010 6.8',
-  calendar: 'M4 5h16v15H4zM4 9h16M9 3v4M15 3v4',
-  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
-  settings: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
-  plus: 'M12 5v14M5 12h14',
-  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
-  phone: 'M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z',
-  chat: 'M21 11.5a8.4 8.4 0 01-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1121 11.5z',
-  print: 'M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z',
-  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z',
-  x: 'M18 6L6 18M6 6l12 12',
-  stethoscope: 'M5 3v6a5 5 0 0010 0V3M10 14v2a5 5 0 0010 0v-2M20 11a2 2 0 100 4 2 2 0 000-4z',
-  file: 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6',
-  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
-  eyeOff: 'M3 3l18 18M10.6 5.1A10.6 10.6 0 0112 5c6.4 0 10 7 10 7a17.6 17.6 0 01-3.2 4.2M6.6 6.6A17.4 17.4 0 002 12s3.6 7 10 7a10 10 0 005.4-1.6M9.9 9.9a3 3 0 004.2 4.2',
-  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
-  clipboard: 'M9 4h6v3H9zM9 5H6a1 1 0 00-1 1v14a1 1 0 001 1h12a1 1 0 001-1V6a1 1 0 00-1-1h-3M9 12h6M9 16h4',
-  bell: 'M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0',
-  paw: 'M12 13c-3 0-5 3-5 5s2 2.5 5 2.5 5-.5 5-2.5-2-5-5-5zM6 9a2 2 0 100-4 2 2 0 000 4zM18 9a2 2 0 100-4 2 2 0 000 4zM9.5 6a2 2 0 100-4 2 2 0 000 4zM14.5 6a2 2 0 100-4 2 2 0 000 4z',
+// ---------- icons (Lucide, one stroke weight everywhere) ----------
+const icons: Record<string, LucideIcon> = {
+  home: House, users: UsersRound, calendar: CalendarDays, receipt: ReceiptText, settings: SettingsIcon, plus: Plus, search: Search, phone: Phone,
+  chat: MessageCircle, print: Printer, edit: Pencil, x: X, stethoscope: Stethoscope, file: FileText, eye: Eye, eyeOff: EyeOff, send: Send,
+  clipboard: ClipboardList, bell: Bell, paw: PawPrint, more: Ellipsis, logout: LogOut, language: Languages, key: KeyRound, sun: Sun, moon: Moon,
+  monitor: Monitor, syringe: Syringe, pill: Pill, down: ChevronDown, prev: ChevronLeft, next: ChevronRight, archive: Archive, cloud: Cloud,
+  download: Download, upload: Upload, save: HardDriveDownload, mail: Mail, building: Building2, tag: Tag, laptop: MonitorSmartphone,
+  database: Database, refresh: RefreshCw, check: Check, ban: Ban, userPlus: UserPlus,
+  DOG: Dog, CAT: Cat, BIRD: Bird, RABBIT: Rabbit, REPTILE: Turtle, OTHER: PawPrint,
 };
-export function Icon({ name }: { name: keyof typeof paths | string }) {
+export function Icon({ name }: { name: string }) {
+  const I = icons[name] ?? PawPrint;
+  return <I className={name === 'prev' || name === 'next' || name === 'send' ? 'flip' : undefined} strokeWidth={1.75} aria-hidden="true" />;
+}
+
+export function PetAvatar({ photo, species, size }: { photo?: string | null; species: string; size?: 'sm' }) {
+  return <span className={`avatar ${size ?? ''} sp-${species}`}>{photo ? <img src={photo} alt="" /> : <Icon name={species} />}</span>;
+}
+
+// ---------- text and layout primitives ----------
+/** Short details in a row, separated by commas. Each one keeps its own direction, so Arabic and English mix without scrambling. */
+export function Meta({ items, className }: { items: ReactNode[]; className?: string }) {
+  const { locale } = useApp();
+  const shown = items.filter((x) => x !== null && x !== undefined && x !== false && x !== '');
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={paths[name] ?? ''} />
-    </svg>
+    <span className={`meta ${className ?? ''}`}>
+      {shown.map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && (locale === 'ar' ? '، ' : ', ')}
+          <bdi>{x}</bdi>
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
-export const speciesEmoji: Record<string, string> = { DOG: '🐕', CAT: '🐈', BIRD: '🐦', RABBIT: '🐇', REPTILE: '🦎', OTHER: '🐾' };
+/** A titled panel: one subject per panel, its count and actions in the header. */
+export function Section({ title, count, icon, actions, className, children, id }: { title: ReactNode; count?: number; icon?: string; actions?: ReactNode; className?: string; children: ReactNode; id?: string }) {
+  return (
+    <section className={`section ${className ?? ''}`} id={id}>
+      <header>
+        <h2>{icon && <Icon name={icon} />}{title}{count !== undefined && <span className="count">{count}</span>}</h2>
+        {actions && <div className="row">{actions}</div>}
+      </header>
+      {children}
+    </section>
+  );
+}
 
-export function PetAvatar({ photo, species, size }: { photo?: string | null; species: string; size?: 'sm' }) {
-  return <div className={`avatar ${size ?? ''}`}>{photo ? <img src={photo} alt="" /> : <span aria-hidden>{speciesEmoji[species] ?? '🐾'}</span>}</div>;
+/** Label above value, for reading (not editing) a record. Empty values are left out. */
+export function Facts({ items, className }: { items: ([string, ReactNode] | null | false)[]; className?: string }) {
+  return (
+    <dl className={`facts ${className ?? ''}`}>
+      {items.map((x) => x && x[1] !== null && x[1] !== undefined && x[1] !== '' && <div key={x[0]}><dt>{x[0]}</dt><dd>{x[1]}</dd></div>)}
+    </dl>
+  );
+}
+
+/** A clickable row (list item or table row) that also opens with Enter. */
+export const rowProps = (open: () => void) => ({
+  tabIndex: 0,
+  onClick: open,
+  onKeyDown: (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && e.target === e.currentTarget) open();
+  },
+});
+
+/** Close a popover on Escape or a click outside it. */
+export function useDismiss(ref: RefObject<HTMLElement>, open: boolean, close: () => void) {
+  const fn = useRef(close);
+  fn.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && fn.current();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && fn.current();
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open, ref]);
+}
+
+export interface MenuItem { label: string; icon: string; onClick: () => void; danger?: boolean }
+/** A button that opens a short list of actions. Arrow keys move through it. */
+export function Menu({ label, icon, items, className, iconOnly }: { label: string; icon: string; items: (MenuItem | false | null)[]; className?: string; iconOnly?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, open, () => setOpen(false));
+  useEffect(() => {
+    if (open) ref.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus();
+  }, [open]);
+  const move = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const all = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role=menuitem]') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+  return (
+    <div className="menu-wrap" ref={ref} onKeyDown={open ? move : undefined}>
+      <button type="button" className={`btn ${className ?? ''} ${iconOnly ? 'icon' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined} onClick={() => setOpen((o) => !o)}>
+        <Icon name={icon} />{!iconOnly && <span className="lbl">{label}</span>}
+      </button>
+      {open && (
+        <div className="popover menu" role="menu" aria-label={label}>
+          {items.map((i) => i && (
+            <button key={i.label} type="button" role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { setOpen(false); i.onClick(); }}>
+              <Icon name={i.icon} /> {i.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ---------- form primitives ----------
@@ -57,6 +144,7 @@ export function Field({ label, children, hint, error, optional, className, group
 }
 
 export function Dialog({ title, children, footer, onClose, wide }: { title: string; children: ReactNode; footer?: ReactNode; onClose: () => void; wide?: boolean }) {
+  const { t } = useApp();
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -67,7 +155,7 @@ export function Dialog({ title, children, footer, onClose, wide }: { title: stri
       <div className={`dialog ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <header>
           <h2>{title}</h2>
-          <button className="btn ghost sm" onClick={onClose} aria-label="close"><Icon name="x" /></button>
+          <button className="btn ghost sm icon" onClick={onClose} aria-label={t('common.close')}><Icon name="x" /></button>
         </header>
         <div className="body">{children}</div>
         {footer && <footer>{footer}</footer>}
@@ -89,7 +177,7 @@ export function Confirm({ title, body, confirmLabel, danger, onConfirm, onClose 
         </>
       }
     >
-      <p style={{ margin: 0 }}>{body}</p>
+      <p>{body}</p>
     </Dialog>
   );
 }
@@ -113,7 +201,8 @@ export function WaButton({ phone, text, onSent, label, small }: { phone: string 
   return (
     <button
       type="button"
-      className={`btn wa ${small ? 'sm' : ''}`}
+      className={`btn wa ${small ? 'sm' : ''} ${label === '' ? 'icon' : ''}`}
+      aria-label={label === '' ? t('common.whatsapp') : undefined}
       disabled={!phone}
       onClick={(e) => {
         e.stopPropagation();
@@ -121,7 +210,7 @@ export function WaButton({ phone, text, onSent, label, small }: { phone: string 
       }}
       title={t('common.whatsapp')}
     >
-      <Icon name="chat" /> {label ?? t('common.whatsapp')}
+      <Icon name="chat" />{label !== '' && <span>{label ?? t('common.whatsapp')}</span>}
     </button>
   );
 }
@@ -135,9 +224,10 @@ export function PetPicker({ value, onChange, autoFocus }: { value: PetOption | n
   if (value)
     return (
       <div className="chosen">
-        <span aria-hidden>{speciesEmoji[value.species]}</span>
-        <div style={{ flex: 1 }}>
-          <b>{value.name}</b> <span className="muted small">· {value.owner_name} · <span className="ltr">{value.owner_phone}</span></span>
+        <PetAvatar species={value.species} size="sm" />
+        <div className="main-col">
+          <b><bdi>{value.name}</bdi></b>
+          <div className="sub"><Meta items={[value.owner_name, value.owner_phone]} /></div>
         </div>
         <button type="button" className="btn ghost sm" onClick={() => onChange(null)}>{t('common.edit')}</button>
       </div>
@@ -150,12 +240,13 @@ export function PetPicker({ value, onChange, autoFocus }: { value: PetOption | n
       </div>
       {q.trim() && (
         <div className="picker">
-          {results.length === 0 && <div className="empty" style={{ padding: 12 }}>{t('common.noResults')}</div>}
+          {results.length === 0 && <div className="empty">{t('common.noResults')}</div>}
           {results.map((p) => (
             <button type="button" key={p.id} onClick={() => onChange(p)} className={p.status !== 'ACTIVE' ? 'greyed' : ''}>
-              <span aria-hidden>{speciesEmoji[p.species]}</span>
-              <span style={{ flex: 1 }}>
-                <b>{p.name}</b> <span className="muted small">· {p.owner_name}</span>
+              <PetAvatar species={p.species} size="sm" />
+              <span className="main-col">
+                <b><bdi>{p.name}</bdi></b>
+                <span className="sub"><bdi>{p.owner_name}</bdi></span>
               </span>
               <span className="muted small ltr">{p.owner_phone}</span>
             </button>

@@ -4,6 +4,7 @@ import { useApp } from '../lib/app';
 import { platform } from '../lib/platform';
 import { apiCall, isOnlineLinked, serverUrl } from '../sync/engine';
 import { getState } from '../sync/local';
+import { Meta, Section } from './ui';
 
 interface Status {
   last_at: string | null; ok: boolean; size: number | null; offsite: boolean; error: string | null; offsite_configured: boolean;
@@ -50,25 +51,24 @@ export function ServerBackupPanel() {
   };
 
   return (
-    <div className="form-section server-backup">
-      <h2>{t('backup.title')}</h2>
+    <Section title={t('backup.title')} icon="database" className="server-backup">
       <p className="muted small">{t('backup.hint')}</p>
       {err && <p className="note warn">{err}</p>}
       {s && (
-        <div className="facts" style={{ marginTop: 6 }}>
+        <dl className="facts">
           <div>
-            <span>{t('backup.last')}</span>
-            <b>{s.last_at ? `${fmt.dateTime(s.last_at)} · ${s.ok ? t('backup.ok') : t('backup.failed', { e: s.error ?? '' })}${s.size ? ` · ${Math.max(1, Math.round(s.size / 1024))} KB` : ''}` : t('backup.never')}</b>
+            <dt>{t('backup.last')}</dt>
+            <dd>{s.last_at ? <Meta items={[fmt.dateTime(s.last_at), s.ok ? t('backup.ok') : t('backup.failed', { e: s.error ?? '' }), s.size && `${Math.max(1, Math.round(s.size / 1024))} KB`]} /> : t('backup.never')}</dd>
           </div>
-          <div><span>{t('backup.offsite')}</span><b className={s.offsite_configured ? '' : 'warn-text'}>{s.offsite_configured ? t('backup.offsiteYes') : t('backup.offsiteNo')}</b></div>
-          <div><span>{t('backup.storage')}</span><b className={s.storage.persistent ? '' : 'bad-text'}>{s.storage.persistent ? t('backup.storageOk') : t('backup.storageBad')}</b></div>
-          {s.files_waiting > 0 && s.offsite_configured && <div><span /><b className="muted">{t('backup.waiting', { n: s.files_waiting })}</b></div>}
-        </div>
+          <div><dt>{t('backup.offsite')}</dt><dd className={s.offsite_configured ? '' : 'warn-text'}>{s.offsite_configured ? t('backup.offsiteYes') : t('backup.offsiteNo')}</dd></div>
+          <div><dt>{t('backup.storage')}</dt><dd className={s.storage.persistent ? '' : 'bad-text'}>{s.storage.persistent ? t('backup.storageOk') : t('backup.storageBad')}</dd></div>
+          {s.files_waiting > 0 && s.offsite_configured && <div><dt /><dd className="muted">{t('backup.waiting', { n: s.files_waiting })}</dd></div>}
+        </dl>
       )}
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="row">
         <button className="btn" disabled={busy || !!err} onClick={() => void runNow()}>{busy ? t('backup.running') : t('backup.now')}</button>
         <button className="btn" disabled={!!err} onClick={() => void download()}>{t('backup.download')}</button>
       </div>
-    </div>
+    </Section>
   );
 }

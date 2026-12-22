@@ -41,7 +41,7 @@ The dmg is universal: it runs on Apple-chip (M1–M4) and Intel Macs, macOS 11 o
 
 Every merge to `main` publishes a new version to [Releases](https://github.com/AhmedWalid4499/Animal-Care-Clinic-/releases) (`.github/workflows/release.yml`, version `0.1.<run number>`). Installed apps on Windows and Mac pick it up by themselves:
 
-- With **Settings → Data & backup → Updates → Update automatically** on (the default), the app checks when it opens and every 4 hours, then downloads the update in the background.
+- With **Settings → App updates → Update automatically** on (the default), the app checks when it opens and every 4 hours, then downloads the update in the background.
 - When the update is ready, a bar at the top says so: **Restart and update** now, or **Later**. With Later, it installs the next time the app is closed.
 - **Check for updates now** works whether or not automatic updates are on.
 - Clinic data is never replaced: it lives outside the app (see the folders above). As a precaution, a copy `backups/clinic-before-update-<old>-to-<new>.sqlite` is taken before every update (the last 5 are kept).

@@ -9,7 +9,7 @@ import {
   NOTIFY_KINDS, enablePush, markRead, onArrival, pushPermission, pushSupported, routeFor, useNotifications,
   type ClinicNotification, type NotifyKind,
 } from '../sync/notify';
-import { Icon } from './ui';
+import { Icon, useDismiss } from './ui';
 
 /** One notification as text, in the reader's language. */
 export function notificationText(n: ClinicNotification, t: T, fmt: Formatters): string {
@@ -36,7 +36,7 @@ function ago(iso: string, t: T, locale: string) {
 const KIND_ICON: Record<NotifyKind, string> = { appointment: 'calendar', visit: 'stethoscope', payment: 'receipt', conflict: 'edit', queue: 'clipboard' };
 
 /** The bell: unread count, the list, and each person's on/off choices. */
-export function NotificationBell({ floating }: { floating?: boolean }) {
+export function NotificationBell() {
   const { t, fmt, locale, user, canVisit } = useApp();
   const { items, unread } = useNotifications();
   const [open, setOpen] = useState(false);
@@ -49,17 +49,7 @@ export function NotificationBell({ floating }: { floating?: boolean }) {
   useEffect(() => {
     if (open && isDesktop) platform.getBackground().then(setBackground);
   }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
+  useDismiss(ref, open, () => setOpen(false));
 
   if (!serverUrl() || !user) return null;
   const toggleKind = (k: NotifyKind) => {
@@ -70,13 +60,13 @@ export function NotificationBell({ floating }: { floating?: boolean }) {
   };
 
   return (
-    <div className={`bell-wrap ${floating ? 'floating no-print' : ''}`} ref={ref}>
+    <div className="bell-wrap" ref={ref}>
       <button type="button" className={`bell ${unread ? 'has-unread' : ''}`} aria-label={`${t('notify.title')}${unread ? ` (${unread})` : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="bell" />
         {unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="bell-panel" role="dialog" aria-label={t('notify.title')}>
+        <div className="popover bell-panel" role="dialog" aria-label={t('notify.title')}>
           <header>
             <b>{t('notify.title')}</b>
             {unread > 0 && <button type="button" className="linkbtn" onClick={() => void markRead('all')}>{t('notify.markAll')}</button>}

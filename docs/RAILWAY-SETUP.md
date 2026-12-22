@@ -77,7 +77,7 @@ The desktop app needs version 0.1.6 or later, which installs itself through auto
 | Nightly copy kept away from Railway | The same backup goes to a storage bucket (Cloudflare R2 below; Backblaze B2 or AWS S3 also work), last 30 days, plus every file (X-ray, lab PDF) once. Restore tested by `scripts/sync-test.mjs` (SCOPE §7.7) | Hobby; R2 is free up to 10 GB |
 | Railway scheduled backups + point-in-time recovery | Postgres and volume **Backups** tab | **Pro** ($20/month incl. $20 usage). Optional |
 
-The app shows the state in **Settings → Data & backup → Clinic server backup**: last backup, whether it is kept off-site, and whether files are on the volume. **Back up now** and **Download a copy** are there too (Admin only).
+The app shows the state in **Settings → Clinic server → Clinic server backup**: last backup, whether it is kept off-site, and whether files are on the volume. **Back up now** and **Download a copy** are there too (Admin only).
 
 ### Set up the off-site bucket (Cloudflare R2, about 10 minutes, once)
 
@@ -92,7 +92,7 @@ The app shows the state in **Settings → Data & backup → Clinic server backup
    BACKUP_S3_SECRET=<Secret Access Key>
    ```
    (`BACKUP_S3_REGION` is `auto` for R2 and can be left out.)
-5. When the deployment is **Active**: in the app, **Settings → Data & backup → Back up now**. It should say **Kept off-site: Yes, in the backup bucket**. In Cloudflare the bucket now holds `db/backup-<date>.json.gz` and a `files/` folder.
+5. When the deployment is **Active**: in the app, **Settings → Clinic server → Back up now**. It should say **Kept off-site: Yes, in the backup bucket**. In Cloudflare the bucket now holds `db/backup-<date>.json.gz` and a `files/` folder.
 
 ### Restore after a disaster (database or volume lost)
 

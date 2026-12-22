@@ -180,14 +180,14 @@ export function searchPets(q: string, limit = 20): PetOption[] {
 }
 
 // ---------------------------------------------------------------- dashboard
-export interface SearchHit { kind: 'owner' | 'pet'; id: string; title: string; subtitle: string; status: string; species?: string }
+export interface SearchHit { kind: 'owner' | 'pet'; id: string; title: string; meta: string[]; status: string; species?: string }
 export function quickSearch(q: string): SearchHit[] {
   if (q.trim().length < 2) return [];
   const owners = searchOwners(q, 'ALL').slice(0, 8).map<SearchHit>((o) => ({
-    kind: 'owner', id: o.id, title: o.full_name, subtitle: [o.phone, o.pet_names].filter(Boolean).join(' · '), status: o.status,
+    kind: 'owner', id: o.id, title: o.full_name, meta: [o.phone, o.pet_names ?? ''].filter(Boolean), status: o.status,
   }));
   const pets = searchPets(q, 8).map<SearchHit>((p) => ({
-    kind: 'pet', id: p.id, title: p.name, subtitle: `${p.owner_name} · ${p.owner_phone}`, status: p.status, species: p.species,
+    kind: 'pet', id: p.id, title: p.name, meta: [p.owner_name, p.owner_phone], status: p.status, species: p.species,
   }));
   return [...pets, ...owners];
 }
@@ -216,10 +216,11 @@ export function markVaccinationReminded(id: string) {
   tx(() => update('vaccinations', id, { reminder_sent_at: nowIso() }));
 }
 
-export function dashboardCounts() {
-  return get<{ owners: number; pets: number; unpaid: number }>(
-    `SELECT (SELECT COUNT(*) FROM owners WHERE status='ACTIVE') owners, (SELECT COUNT(*) FROM pets WHERE status='ACTIVE') pets,
-     (SELECT COUNT(*) FROM invoices WHERE status IN ('UNPAID','PARTIAL')) unpaid`,
+/** Open invoices across the clinic: how many, and how much is still owed (piastres). */
+export function openInvoicesTotal() {
+  return get<{ n: number; owed: number }>(
+    `SELECT COUNT(*) n, COALESCE(SUM(i.total - (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.invoice_id = i.id)), 0) owed
+     FROM invoices i WHERE i.status IN ('UNPAID','PARTIAL')`,
   )!;
 }
 

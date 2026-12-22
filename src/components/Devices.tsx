@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../lib/app';
 import { apiCall, isOnlineLinked } from '../sync/engine';
-import { Badge, Confirm } from './ui';
+import { Badge, Confirm, Section } from './ui';
 
 interface Device {
   id: string; device_id: string; device_name: string | null; user_id: string; user_name: string | null; role: string | null;
@@ -38,8 +38,8 @@ export function DevicesTab() {
   };
 
   return (
-    <>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('settings.devicesHint')}</p>
+    <Section title={t('settings.devices')} icon="laptop">
+      <p className="muted small">{t('settings.devicesHint')}</p>
       {error && <p className="note warn">{error}</p>}
       {devices && (
         <div className="tablewrap">
@@ -52,10 +52,10 @@ export function DevicesTab() {
               {devices.map((d) => (
                 <tr key={d.id}>
                   <td>
-                    <b>{d.device_name || d.device_id.slice(0, 8)}</b>
-                    {d.current && <span className="muted small"> · {t('settings.thisDevice')}</span>}
+                    <b><bdi>{d.device_name || d.device_id.slice(0, 8)}</bdi></b>
+                    {d.current && <div className="muted small">{t('settings.thisDevice')}</div>}
                   </td>
-                  <td>{d.user_name ?? '—'}{d.role ? <span className="muted small"> · {t(`roles.${d.role}`)}</span> : null}</td>
+                  <td><bdi>{d.user_name ?? '—'}</bdi>{d.role ? <div className="muted small">{t(`roles.${d.role}`)}</div> : null}</td>
                   <td>{d.online ? <Badge kind="ok">{t('settings.online')}</Badge> : fmt.dateTime(d.last_seen)}</td>
                   <td>{fmt.date(d.created_at)}</td>
                   <td style={{ textAlign: 'end' }}>
@@ -77,6 +77,6 @@ export function DevicesTab() {
           onConfirm={() => void revoke(confirm)}
         />
       )}
-    </>
+    </Section>
   );
 }

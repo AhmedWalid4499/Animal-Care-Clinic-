@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { getAppointment, getPet, getVisit, saveIntake, takePatient, waitingQueue, type IntakeInput, type QueueRow } from '../db/repo';
-import { Badge, Field, Icon, PetAvatar, speciesEmoji } from '../components/ui';
+import { Badge, Confirm, Field, Icon, Meta, PetAvatar, Section, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
+import { PatientAside } from '../components/PatientAside';
 import { URGENCIES, VISIT_TYPES, type Urgency, type VisitType } from '../db/types';
 
 /** The intake fields, shared by the pre-diagnosis screen and the top of the vet's visit form. */
@@ -35,7 +36,7 @@ export function IntakeEditor({ value, onChange }: { value: IntakeDraft; onChange
   const { t } = useApp();
   const set = <K extends keyof IntakeDraft>(k: K, v: IntakeDraft[K]) => onChange({ ...value, [k]: v });
   return (
-    <div className="grid g3">
+    <div className="grid g4">
       <Field label={t('intake.urgency')} className="span-all" group>
         <UrgencyPicker value={value.urgency} onChange={(u) => set('urgency', u)} />
       </Field>
@@ -51,14 +52,12 @@ export function IntakeEditor({ value, onChange }: { value: IntakeDraft; onChange
       <Field label={t('visits.temperature')} optional>
         <input type="number" step="0.1" min="30" max="45" inputMode="decimal" value={value.temperature_c} onChange={(e) => set('temperature_c', e.target.value)} />
       </Field>
-      <div />
       <Field label={t('intake.heartRate')} optional>
         <input type="number" min="0" max="400" inputMode="numeric" value={value.heart_rate} onChange={(e) => set('heart_rate', e.target.value)} />
       </Field>
       <Field label={t('intake.respRate')} optional>
         <input type="number" min="0" max="200" inputMode="numeric" value={value.resp_rate} onChange={(e) => set('resp_rate', e.target.value)} />
       </Field>
-      <div />
       <Field label={t('intake.notes')} className="span-all" optional>
         <textarea rows={3} value={value.intake_notes} onChange={(e) => set('intake_notes', e.target.value)} />
       </Field>
@@ -102,40 +101,37 @@ export function IntakeFormPage() {
   };
 
   return (
-    <div className="page narrow">
+    <div className="page">
       <PageHead
         title={visitId ? t('intake.edit') : t('intake.new')}
         crumb={{ to: `/pets/${pet.id}`, label: pet.name }}
         sub={appt ? t('visits.fromAppointment', { time: fmt.dateTime(appt.scheduled_at) }) : t('intake.sub')}
       />
-      <form onSubmit={submit}>
-        <div className="chosen" style={{ marginBottom: 6 }}>
-          <PetAvatar photo={pet.photo_url} species={pet.species} size="sm" />
-          <div style={{ flex: 1 }}>
-            <b>{pet.name}</b> <span className="muted small">· {t(`species.${pet.species}`)} · {pet.owner_name}</span>
+      <div className="with-aside form">
+        <form className="stack" onSubmit={submit}>
+          <Section title={t('intake.section')} icon="clipboard" className="form-section">
+            <div className="grid g4">
+              <Field label={t('visits.type')} className="span2">
+                <select value={type} onChange={(e) => setType(e.target.value as VisitType)}>
+                  {VISIT_TYPES.map((v) => <option key={v} value={v}>{t(`visitType.${v}`)}</option>)}
+                </select>
+              </Field>
+            </div>
+            <IntakeEditor value={f} onChange={setF} />
+          </Section>
+          <div className="actionbar">
+            <button type="button" className="btn" onClick={() => nav(-1)}>{t('common.cancel')}</button>
+            <button className="btn primary"><Icon name="send" /> {t('intake.send')}</button>
           </div>
-        </div>
-        <div className="form-section">
-          <div className="grid g3" style={{ marginBottom: 8 }}>
-            <Field label={t('visits.type')}>
-              <select value={type} onChange={(e) => setType(e.target.value as VisitType)}>
-                {VISIT_TYPES.map((v) => <option key={v} value={v}>{t(`visitType.${v}`)}</option>)}
-              </select>
-            </Field>
-          </div>
-          <IntakeEditor value={f} onChange={setF} />
-        </div>
-        <div className="actionbar">
-          <button type="button" className="btn" onClick={() => nav(-1)}>{t('common.cancel')}</button>
-          <button className="btn primary"><Icon name="send" /> {t('intake.send')}</button>
-        </div>
-      </form>
+        </form>
+        <PatientAside petId={pet.id} />
+      </div>
     </div>
   );
 }
 
 /** Minutes since the intake, refreshed every 30 s. */
-function useNow(ms = 30_000) {
+export function useNow(ms = 30_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const h = setInterval(() => setNow(Date.now()), ms);
@@ -150,35 +146,34 @@ export function QueueSection() {
   const nav = useNavigate();
   const rows = useQuery(waitingQueue);
   const now = useNow();
+  const [takeOver, setTakeOver] = useState<QueueRow | null>(null);
   if (!rows.length && !canVisit) return null;
-  const open = (r: QueueRow) => {
-    if (!canVisit || !user) return nav(`/pets/${r.pet_id}`);
-    if (r.stage === 'WITH_VET' && r.vet_id && r.vet_id !== user.id && !window.confirm(t('queue.takeOver', { name: r.vet_name ?? '' }))) return;
-    if (r.stage === 'WAITING' || r.vet_id !== user.id) takePatient(r.id, user.id);
+  const take = (r: QueueRow) => {
+    if (r.stage === 'WAITING' || r.vet_id !== user!.id) takePatient(r.id, user!.id);
     nav(`/visits/${r.id}/edit`);
   };
+  const open = (r: QueueRow) => {
+    if (!canVisit || !user) return nav(`/pets/${r.pet_id}`);
+    if (r.stage === 'WITH_VET' && r.vet_id && r.vet_id !== user.id) return setTakeOver(r);
+    take(r);
+  };
   return (
-    <section className="section queue">
-      <header>
-        <h2>{t('queue.title')}</h2>
-        <span className="count">{rows.length}</span>
-      </header>
+    <Section title={t('queue.title')} icon="stethoscope" count={rows.length} className="queue">
       <ul className="list">
         {rows.length === 0 && <li className="empty">{t('queue.empty')}</li>}
         {rows.map((r) => {
           const mins = r.intake_at ? Math.max(0, Math.round((now - new Date(r.intake_at).getTime()) / 60_000)) : 0;
           return (
-            <li key={r.id} className={`link urgency-${r.urgency ?? 'ROUTINE'}`} onClick={() => open(r)}>
-              <Badge kind={urgencyKind(r.urgency)}>{t(`urgency.${r.urgency ?? 'ROUTINE'}`)}</Badge>
+            <li key={r.id} className={`link urgency-${r.urgency ?? 'ROUTINE'}`} {...rowProps(() => open(r))}>
+              <PetAvatar species={r.species} size="sm" />
               <div className="main-col">
-                <b>{speciesEmoji[r.species]} {r.pet_name}</b>
-                <div className="sub">
-                  {r.owner_name}
-                  {r.complaint ? ` · ${r.complaint}` : ''}
+                <div className="row tight">
+                  <b><bdi>{r.pet_name}</bdi></b>
+                  <Badge kind={urgencyKind(r.urgency)}>{t(`urgency.${r.urgency ?? 'ROUTINE'}`)}</Badge>
                 </div>
+                <div className="sub"><Meta items={[r.owner_name, r.complaint]} /></div>
                 <div className="sub faint">
-                  {mins < 1 ? t('queue.waitingNow') : t('queue.waiting', { n: mins })}
-                  {r.intake_by_name ? ` · ${t('queue.by', { name: r.intake_by_name })}` : ''}
+                  <Meta items={[mins < 1 ? t('queue.waitingNow') : t('queue.waiting', { n: mins }), r.intake_by_name && t('queue.by', { name: r.intake_by_name })]} />
                 </div>
               </div>
               {r.stage === 'WITH_VET' ? <Badge kind="ok">{t('queue.withVet', { name: r.vet_name ?? '' })}</Badge> : canVisit && <span className="btn sm primary">{t('queue.take')}</span>}
@@ -186,6 +181,9 @@ export function QueueSection() {
           );
         })}
       </ul>
-    </section>
+      {takeOver && (
+        <Confirm title={t('queue.take')} body={t('queue.takeOver', { name: takeOver.vet_name ?? '' })} onClose={() => setTakeOver(null)} onConfirm={() => take(takeOver)} />
+      )}
+    </Section>
   );
 }

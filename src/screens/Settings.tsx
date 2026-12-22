@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
@@ -11,7 +11,7 @@ import { exportBytes, restoreFrom } from '../db/core';
 import { EXPORT_TABLES } from '../db/schema';
 import { isDesktop, platform } from '../lib/platform';
 import { today } from '../lib/dates';
-import { Confirm, Dialog, Field, Icon, imageToDataUrl } from '../components/ui';
+import { Badge, Confirm, Dialog, Field, Icon, Section, imageToDataUrl, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { SyncPanel } from '../components/SyncBadge';
 import { ServerBackupPanel } from '../components/ServerBackup';
@@ -21,27 +21,47 @@ import { DevicesTab } from '../components/Devices';
 import { serverUrl } from '../sync/engine';
 import { PRICE_CATEGORIES, ROLES, SPECIES, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
 
-type Tab = 'clinic' | 'prices' | 'vaccines' | 'users' | 'devices' | 'data';
+type Tab = 'clinic' | 'prices' | 'vaccines' | 'users' | 'devices' | 'data' | 'sync' | 'updates';
 
 export function Settings() {
   const { t } = useApp();
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') as Tab) || 'clinic';
+  // On a phone the sections are one scrolling row: keep the open one in view.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [tab]);
+  // Grouped by what you came to change: the clinic itself, who uses it, and the data behind it.
+  const groups: [string, [Tab, string, string][]][] = [
+    ['gClinic', [['clinic', 'building', 'clinicDetails'], ['prices', 'tag', 'prices'], ['vaccines', 'syringe', 'vaccines']]],
+    ['gPeople', [['users', 'users', 'users'], ...(serverUrl() ? [['devices', 'laptop', 'devices'] as [Tab, string, string]] : [])]],
+    ['gData', [['data', 'database', 'data'], ['sync', 'cloud', 'sync'], ...(isDesktop ? [['updates', 'refresh', 'updates'] as [Tab, string, string]] : [])]],
+  ];
   return (
     <div className="page">
       <PageHead title={t('settings.title')} />
-      <div className="tabs" style={{ marginTop: -18, marginBottom: 18 }}>
-        {(['clinic', 'prices', 'vaccines', 'users', ...(serverUrl() ? ['devices'] : []), 'data'] as Tab[]).map((k) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>{t(`settings.${k}`)}</button>
-        ))}
-      </div>
-      <div key={tab} className="tab-enter">
-        {tab === 'clinic' && <ClinicTab />}
-        {tab === 'prices' && <PricesTab />}
-        {tab === 'vaccines' && <VaccinesTab />}
-        {tab === 'users' && <UsersTab />}
-        {tab === 'devices' && <DevicesTab />}
-        {tab === 'data' && <DataTab />}
+      <div className="settings">
+        <nav ref={navRef} className="settings-nav" aria-label={t('settings.title')}>
+          {groups.map(([g, tabs]) => (
+            <div key={g}>
+              <h2>{t(`settings.${g}`)}</h2>
+              {tabs.map(([k, icon, label]) => (
+                <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setSp({ tab: k }, { replace: true })}><Icon name={icon} /> {t(`settings.${label}`)}</button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div key={tab} className="tab-enter stack">
+          {tab === 'clinic' && <ClinicTab />}
+          {tab === 'prices' && <PricesTab />}
+          {tab === 'vaccines' && <VaccinesTab />}
+          {tab === 'users' && <UsersTab />}
+          {tab === 'devices' && <DevicesTab />}
+          {tab === 'data' && <DataTab />}
+          {tab === 'sync' && <><SyncPanel /><ServerBackupPanel /></>}
+          {tab === 'updates' && <UpdatesSection />}
+        </div>
       </div>
     </div>
   );
@@ -54,15 +74,17 @@ function ClinicTab() {
   const set = <K extends keyof ClinicSettings>(k: K, v: ClinicSettings[K]) => setF({ ...f, [k]: v });
   return (
     <form
-      style={{ maxWidth: 720 }}
+      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
         saveSettings({ name_en: f.name_en, name_ar: f.name_ar, logo_url: f.logo_url, phone: f.phone, whatsapp: f.whatsapp, address: f.address, receipt_footer: f.receipt_footer, locale_default: f.locale_default });
         toast(t('app.saved'));
       }}
     >
-      <div className="row" style={{ gap: 16, marginBottom: 18 }}>
-        <div className="avatar">{f.logo_url ? <img src={f.logo_url} alt="" style={{ objectFit: 'contain' }} /> : '🐾'}</div>
+      <Section title={t('settings.clinicDetails')} icon="building">
+      <p className="muted small">{t('settings.hClinic')}</p>
+      <div className="row photo-row">
+        <div className="logo-box">{f.logo_url ? <img src={f.logo_url} alt="" /> : <Icon name="paw" />}</div>
         <label className="btn">
           {t('settings.chooseLogo')}
           <input type="file" accept="image/*" hidden onChange={async (e) => { const file = e.target.files?.[0]; if (file) set('logo_url', await imageToDataUrl(file, 400)); }} />
@@ -83,6 +105,7 @@ function ClinicTab() {
           </select>
         </Field>
       </div>
+      </Section>
       <div className="actionbar"><button className="btn primary">{t('common.save')}</button></div>
     </form>
   );
@@ -93,25 +116,23 @@ function PricesTab() {
   const rows = useQuery(() => listPriceItems());
   const [edit, setEdit] = useState<Partial<PriceItem> | null>(null);
   return (
-    <>
-      <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name_en: '', name_ar: '', category: 'OTHER', unit_price: 0, is_active: 1 })}><Icon name="plus" /> {t('settings.addPrice')}</button>
-      </div>
+    <Section title={t('settings.prices')} icon="tag" count={rows.length} actions={<button className="btn primary" onClick={() => setEdit({ name_en: '', name_ar: '', category: 'OTHER', unit_price: 0, is_active: 1 })}><Icon name="plus" /> {t('settings.addPrice')}</button>}>
+      <p className="muted small">{t('settings.hPrices')}</p>
       <div className="tablewrap">
       <table className="t">
         <thead><tr><th>{t('settings.nameEnCol')}</th><th>{t('settings.nameArCol')}</th><th>{t('settings.category')}</th><th className="r">{t('settings.price')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} onClick={() => setEdit(p)}>
-              <td>{p.name_en}</td><td dir="rtl">{p.name_ar}</td><td>{t(`priceCategory.${p.category}`)}</td><td className="r num">{fmt.money(p.unit_price)}</td>
-              <td>{p.is_active ? t('common.active') : t('common.inactive')}</td>
+            <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(p))}>
+              <td>{p.name_en}</td><td><bdi>{p.name_ar}</bdi></td><td>{t(`priceCategory.${p.category}`)}</td><td className="r num">{fmt.money(p.unit_price)}</td>
+              <td>{p.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       </div>
       {edit && <PriceDialog item={edit} onClose={() => setEdit(null)} />}
-    </>
+    </Section>
   );
 }
 
@@ -144,29 +165,27 @@ function PriceDialog({ item, onClose }: { item: Partial<PriceItem>; onClose: () 
 }
 
 function VaccinesTab() {
-  const { t } = useApp();
+  const { t, locale } = useApp();
   const rows = useQuery(() => listVaccineTypes());
   const [edit, setEdit] = useState<Partial<VaccineType> | null>(null);
   return (
-    <>
-      <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name: '', species: 'DOG,CAT', interval_days: 365, is_active: 1 })}><Icon name="plus" /> {t('settings.addVaccine')}</button>
-      </div>
+    <Section title={t('settings.vaccines')} icon="syringe" count={rows.length} actions={<button className="btn primary" onClick={() => setEdit({ name: '', species: 'DOG,CAT', interval_days: 365, is_active: 1 })}><Icon name="plus" /> {t('settings.addVaccine')}</button>}>
+      <p className="muted small">{t('settings.hVaccines')}</p>
       <div className="tablewrap">
       <table className="t">
         <thead><tr><th>{t('settings.vaccineName')}</th><th>{t('settings.species')}</th><th className="r">{t('settings.interval')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((v) => (
-            <tr key={v.id} className={`link ${v.is_active ? '' : 'greyed'}`} onClick={() => setEdit(v)}>
-              <td><b>{v.name}</b></td><td>{v.species.split(',').map((s) => t(`species.${s}`)).join('، ')}</td><td className="r num">{v.interval_days}</td>
-              <td>{v.is_active ? t('common.active') : t('common.inactive')}</td>
+            <tr key={v.id} className={`link ${v.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(v))}>
+              <td><b>{v.name}</b></td><td>{v.species.split(',').map((s) => t(`species.${s}`)).join(locale === 'ar' ? '، ' : ', ')}</td><td className="r num">{v.interval_days}</td>
+              <td>{v.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       </div>
       {edit && <VaccineDialog item={edit} onClose={() => setEdit(null)} />}
-    </>
+    </Section>
   );
 }
 
@@ -209,19 +228,16 @@ function UsersTab() {
   const [edit, setEdit] = useState<Partial<User> | null>(null);
   const [invite, setInvite] = useState<{ person: Pick<User, 'name' | 'email' | 'role'>; password: string } | null>(null);
   return (
-    <>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('settings.roleHint')}</p>
-      <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name: '', email: '', role: 'ASSISTANT', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('settings.addUser')}</button>
-      </div>
+    <Section title={t('settings.users')} icon="users" count={rows.length} actions={<button className="btn primary" onClick={() => setEdit({ name: '', email: '', role: 'ASSISTANT', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('settings.addUser')}</button>}>
+      <p className="muted small">{t('settings.roleHint')}</p>
       <div className="tablewrap">
       <table className="t">
-        <thead><tr><th>{t('settings.userName')}</th><th>{t('settings.email')}</th><th>{t('settings.role')}</th><th>{t('settings.locale')}</th><th>{t('common.status')}</th></tr></thead>
+        <thead><tr><th>{t('settings.userName')}</th><th className="hide-sm">{t('settings.email')}</th><th>{t('settings.role')}</th><th className="hide-sm">{t('settings.locale')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((u) => (
-            <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} onClick={() => setEdit(u)}>
-              <td><b>{u.name}</b></td><td className="ltr">{u.email}</td><td>{t(`roles.${u.role}`)}</td><td>{u.locale === 'ar' ? 'العربية' : 'English'}</td>
-              <td>{u.is_active ? t('common.active') : t('common.inactive')}{u.is_active && u.must_change_password ? <span className="muted small"> · {t('settings.mustChange')}</span> : null}</td>
+            <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(u))}>
+              <td><b><bdi>{u.name}</bdi></b><div className="only-sm muted small"><bdi>{u.email}</bdi></div></td><td className="hide-sm"><bdi>{u.email}</bdi></td><td>{t(`roles.${u.role}`)}</td><td className="hide-sm">{u.locale === 'ar' ? 'العربية' : 'English'}</td>
+              <td>{u.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}{u.is_active && u.must_change_password ? <div className="muted small">{t('settings.mustChange')}</div> : null}</td>
             </tr>
           ))}
         </tbody>
@@ -229,7 +245,7 @@ function UsersTab() {
       </div>
       {edit && <UserDialog item={edit} onClose={() => setEdit(null)} onInvite={(person, password) => { setEdit(null); setInvite({ person, password }); }} />}
       {invite && <InviteDialog person={invite.person} password={invite.password} onClose={() => setInvite(null)} />}
-    </>
+    </Section>
   );
 }
 
@@ -375,44 +391,37 @@ function DataTab() {
   };
 
   return (
-    <div style={{ maxWidth: 760 }}>
-      <SyncPanel />
-      <ServerBackupPanel />
-      <div className="form-section">
-        <h2>{t('settings.export')}</h2>
-        <p className="muted small">{t('settings.exportHint')}</p>
+    <>
+      <Section title={t('settings.export_h')} icon="download">
+        <p className="muted">{t('settings.exportHint')}</p>
         <div className="row">
-          <button className="btn primary" onClick={exportXlsx}>⬇ {t('settings.export')}</button>
+          <button className="btn primary" onClick={exportXlsx}><Icon name="download" /> {t('settings.export')}</button>
           <button className="btn" onClick={exportCsv}>{t('settings.exportCsv')}</button>
         </div>
         {saved && isDesktop && (
-          <p className="note row" style={{ marginTop: 12 }}>
-            <span className="spacer ltr" style={{ wordBreak: 'break-all' }}>{t('settings.savedTo', { path: saved })}</span>
+          <div className="note row">
+            <span className="spacer ltr">{t('settings.savedTo', { path: saved })}</span>
             <button className="btn sm" onClick={() => platform.showItem(saved)}>{t('settings.showInFolder')}</button>
-          </p>
+          </div>
         )}
-      </div>
-      <div className="form-section">
-        <h2>{t('settings.backup')}</h2>
-        <p className="muted small">
+      </Section>
+      <Section title={t('settings.backup_h')} icon="save" actions={isDesktop && <button className="btn ghost sm" onClick={() => platform.showDataFolder()}>{t('settings.openFolder')}</button>}>
+        <p className="muted">
           {t('settings.backupHint')} {isDesktop && cfg && <code className="ltr">{cfg.backupDir}</code>}
         </p>
         <div className="row">
-          <button className="btn" onClick={backup}>💾 {t('settings.backup')}</button>
+          <button className="btn primary" onClick={backup}><Icon name="save" /> {t('settings.backup')}</button>
           <button className="btn danger" onClick={pickRestore}>{t('settings.restore')}</button>
-          {isDesktop && <button className="btn ghost" onClick={() => platform.showDataFolder()}>{t('settings.openFolder')}</button>}
         </div>
-      </div>
-      <div className="form-section">
-        <h2>{t('settings.import')}</h2>
-        <p className="muted small">{t('settings.importHint')}</p>
+      </Section>
+      <Section title={t('settings.import_h')} icon="upload">
+        <p className="muted">{t('settings.importHint')}</p>
         <div className="row">
+          <button className="btn primary" onClick={doImport}><Icon name="upload" /> {t('settings.import')}</button>
           <button className="btn" onClick={template}>{t('settings.template')}</button>
-          <button className="btn primary" onClick={doImport}>⬆ {t('settings.import')}</button>
         </div>
-        {result && <pre className="note" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{result}</pre>}
-      </div>
-      {isDesktop && <UpdatesSection />}
+        {result && <pre className="note">{result}</pre>}
+      </Section>
       {restore && (
         <Confirm
           title={t('settings.restore')}
@@ -429,6 +438,6 @@ function DataTab() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }

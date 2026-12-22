@@ -48,16 +48,19 @@ await shot('login-ar');
 // --- Vet, Arabic (default)
 await win.getByRole('button', { name: 'مدير' }).click();
 await win.locator('form button.primary').click();
-await win.waitForSelector('.searchbox');
+await win.waitForSelector('.topbar');
 await shot('dashboard-ar');
 
 await step('quick search', async () => {
-  await win.locator('.searchbox input').fill('Lun');
+  await win.locator('.omni input').fill('Lun');
+  await win.locator('.omni-results .hit').first().waitFor();
   await shot('dashboard-search-ar');
-  await win.locator('.searchbox input').fill('');
+  await win.locator('.omni input').fill('');
 });
 
 // Switch to English for the rest of the vet walkthrough
+await win.locator('.account-btn').click();
+await shot('account-menu-ar');
 await win.getByRole('button', { name: 'English' }).click();
 await shot('dashboard-en');
 
@@ -93,6 +96,16 @@ await step('pet record', async () => {
   await win.getByRole('tab', { name: 'Weight chart' }).click();
   await win.waitForSelector('.recharts-line');
   await shot('pet-weight-chart');
+  await win.getByRole('tab', { name: 'Files' }).click();
+  await shot('pet-files');
+});
+
+await step('pre-diagnosis form', async () => {
+  const pet = await win.evaluate(() => location.hash.split('?')[0]);
+  await go(`${pet}/intake`);
+  await win.waitForSelector('.seg.urgency');
+  await shot('pre-diagnosis-form');
+  await go(pet);
 });
 
 await step('new visit with vaccination + prescription + follow-up', async () => {
@@ -158,6 +171,8 @@ await step('settings', async () => {
   await shot('settings-prices');
   await go('#/settings?tab=vaccines');
   await shot('settings-vaccines');
+  await go('#/settings?tab=users');
+  await shot('settings-users');
   await go('#/settings?tab=data');
   await shot('settings-data');
 });
@@ -166,6 +181,7 @@ await step('settings', async () => {
 // check the banner (everyone) and the Settings → Updates section render it.
 await step('update ready banner', async () => {
   const ready = { current: '0.1.0', auto: true, supported: true, reason: null, status: 'ready', version: '0.1.7', progress: 100, error: null, releasesUrl: '' };
+  await go('#/settings?tab=updates');
   await app.evaluate(({ BrowserWindow }, st) => BrowserWindow.getAllWindows()[0].webContents.send('update:state', st), ready);
   await win.locator('.update-banner').waitFor();
   await win.getByRole('checkbox', { name: 'Update automatically' }).waitFor();
@@ -180,7 +196,7 @@ await step('mac not in Applications', async () => {
   await app.evaluate(({ BrowserWindow }, st) => BrowserWindow.getAllWindows()[0].webContents.send('update:state', st), misplaced);
   await win.getByRole('button', { name: 'Move to Applications' }).waitFor();
   await win.getByText('/Volumes/Animal Care Clinic 0.1.1-universal/').waitFor();
-  await win.locator('.form-section:has(h2:text("Updates"))').scrollIntoViewIfNeeded();
+  await win.locator('.section:has(h2:text("Updates"))').scrollIntoViewIfNeeded();
   await shot('update-mac-move');
 });
 
@@ -192,11 +208,12 @@ await step('dark mode', async () => {
 });
 
 await step('assistant cannot reach settings', async () => {
+  await win.locator('.account-btn').click();
   await win.getByRole('button', { name: 'Sign out' }).click();
   await win.getByLabel('Email', { exact: true }).fill('assistant@clinic.local');
   await win.getByLabel('Password', { exact: true }).fill('assist123');
   await win.locator('form button.primary').click();
-  await win.waitForSelector('.searchbox');
+  await win.waitForSelector('.topbar');
   await go('#/settings');
   await win.waitForSelector('text=Settings are for admins only');
   await shot('assistant-blocked-settings');
@@ -204,9 +221,14 @@ await step('assistant cannot reach settings', async () => {
 
 await step('phone layout', async () => {
   await win.setViewportSize({ width: 390, height: 844 });
-  await win.getByRole('button', { name: 'Sign out' }).first().click().catch(() => {});
   await go('#/');
   await shot('phone-dashboard');
+  // Every main screen fits a phone without sideways scrolling.
+  for (const h of ['#/', '#/owners', '#/owners/new', '#/appointments?view=day', '#/appointments?view=week', '#/invoices', '#/invoices/new']) {
+    await go(h);
+    const over = await win.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 0) throw new Error(`${h} scrolls sideways by ${over}px`);
+  }
 });
 
 // Persistence: the database file must exist on disk.
