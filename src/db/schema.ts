@@ -6,7 +6,7 @@ import type { Database } from 'sql.js';
 //  * timestamps are ISO-8601 text; dates-only (date_of_birth) are 'YYYY-MM-DD';
 //  * vaccine_types.species is a comma-separated list ('DOG,CAT') instead of a Postgres array;
 //  * attachments keep the file bytes in attachment_blobs so one .sqlite file is the whole backup.
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 // HAMSTER, TURTLE: added 20 Nov 2026 with the Body tab (change request, Ahmed), schema v23.
 const species = `'DOG','CAT','BIRD','RABBIT','REPTILE','HAMSTER','TURTLE','OTHER'`;
@@ -410,6 +410,25 @@ const appointmentsTable = (name: string) => `CREATE TABLE ${name} (
   ${ts}
 );`;
 
+// Working hours (v29, 15 Dec 2026, change request): JSON array of 7 entries, index = day of the week (0 = Sunday), each
+// {"open":"17:00","close":"22:00"} or null when the clinic is closed that day. NULL = the clinic's published hours
+// (src/lib/clinic-info.json → hours). The Admin edits them in Settings → Working hours; Appointments, online booking
+// and the clinic page follow them (src/lib/hours.ts, server/booking.mjs).
+// "How to use" videos (v29): the rows sync like any table; the video files never enter this database (sql.js keeps
+// the whole file in memory): the desktop app keeps them in data/videos/, the clinic server on its volume.
+const helpVideos = `CREATE TABLE IF NOT EXISTS help_videos (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL CHECK (category IN ('APP','LAB')),
+  title TEXT NOT NULL,
+  description TEXT,
+  file_name TEXT NOT NULL,
+  mime_type TEXT,
+  size_bytes INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ARCHIVED')),
+  uploaded_by TEXT REFERENCES users(id),
+  ${ts}
+);`;
+
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 
@@ -613,8 +632,11 @@ CREATE TABLE clinic_settings (
   locale_default TEXT NOT NULL DEFAULT 'ar',
   receipt_footer TEXT,
   online_booking INTEGER NOT NULL DEFAULT 0,
+  working_hours TEXT,
   ${ts}
 );
+
+${helpVideos}
 
 ${calcTables}
 ${stockTable}
@@ -812,14 +834,19 @@ ${v22Cols}`,
   27: userCard.split(',\n').map((c) => `ALTER TABLE users ADD COLUMN ${c.trim()};`).join('\n'),
   // v28 (28 Nov 2026, change request): who answers when an owner calls the clinic from their page (the Admin ticks it).
   28: `ALTER TABLE users ADD COLUMN answers_calls INTEGER NOT NULL DEFAULT 0;`,
+  // v29 (15 Dec 2026, change request): the Admin sets the working days and hours; "How to use" videos.
+  29: `
+    ALTER TABLE clinic_settings ADD COLUMN working_hours TEXT;
+    ${helpVideos}
+  `,
 };
 
 /** Tables included in the one-click export, in dependency order. */
 export const EXPORT_TABLES = [
   'clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations',
   'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'drugs', 'treatment_templates', 'stock_moves', 'expenses', 'lab_results', 'consents', 'admissions', 'care_tasks', 'test_requests', 'found_reports', 'pet_chart_marks',
-  'package_types', 'pet_packages', 'package_uses', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'wa_messages', 'audit_log',
+  'package_types', 'pet_packages', 'package_uses', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'wa_messages', 'help_videos', 'audit_log',
 ] as const;
 
-/** Tables shared through the clinic server: every export table. attachment_blobs (file bytes) sync separately. */
+/** Tables shared through the clinic server: every export table. attachment_blobs and video files sync separately. */
 export const SYNC_TABLES: readonly string[] = EXPORT_TABLES;

@@ -30,7 +30,7 @@ fs.mkdirSync(path.join(out, 'rtl'), { recursive: true });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-acc-data-'));
 const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-acc-export-'));
 const dbFile = path.join(dataDir, 'clinic.sqlite');
-const TABLES = ['clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations', 'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'drugs', 'treatment_templates', 'stock_moves', 'expenses', 'lab_results', 'consents', 'admissions', 'care_tasks', 'test_requests', 'found_reports', 'pet_chart_marks', 'package_types', 'pet_packages', 'package_uses', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'wa_messages', 'audit_log'];
+const TABLES = ['clinic_settings', 'users', 'owners', 'pets', 'visits', 'prescriptions', 'vaccine_types', 'vaccinations', 'appointments', 'attachments', 'price_items', 'invoices', 'invoice_items', 'payments', 'drugs', 'treatment_templates', 'stock_moves', 'expenses', 'lab_results', 'consents', 'admissions', 'care_tasks', 'test_requests', 'found_reports', 'pet_chart_marks', 'package_types', 'pet_packages', 'package_uses', 'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'wa_messages', 'help_videos', 'audit_log'];
 const SQL = await initSqlJs();
 // The schema version a fresh or upgraded database must reach (src/db/schema.ts).
 const CURRENT_SCHEMA = fs.readFileSync('src/db/schema.ts', 'utf8').match(/SCHEMA_VERSION = (\d+)/)[1];
@@ -472,6 +472,7 @@ async function pdfOf(hash, name, size = 'A5', sel) {
     ['settings-clinic', '#/settings?tab=clinic'], ['settings-prices', '#/prices'], ['settings-vaccines', '#/stock/vaccines'],
     ['settings-users', '#/settings?tab=users'], ['settings-lab', '#/settings?tab=lab'], ['settings-data', '#/settings?tab=data'],
     ['packages', '#/packages'], ['suppliers', '#/stock/suppliers'], ['reports-expenses', '#/reports?view=expenses'],
+    ['settings-hours', '#/settings?tab=hours'], ['how-to', '#/how-to'],
   ];
   const problems = [];
   for (const [w, h, tag] of [[1366, 860, 'laptop'], [390, 844, 'phone']]) {
@@ -563,6 +564,9 @@ await app.close();
   db.run('ALTER TABLE appointments_v1 RENAME TO appointments');
   db.run('CREATE INDEX appointments_scheduled ON appointments(scheduled_at)');
   db.run('ALTER TABLE clinic_settings DROP COLUMN online_booking');
+  // …nor working hours or "How to use" videos (schema v29).
+  db.run('DROP TABLE help_videos');
+  db.run('ALTER TABLE clinic_settings DROP COLUMN working_hours');
   db.run('DROP TABLE sync_outbox');
   db.run('DROP TABLE sync_state');
   db.run("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
@@ -585,8 +589,11 @@ const afterRelaunch = counts(openDbFile());
     const noId = db2.exec("SELECT COUNT(*) FROM owners WHERE code IS NULL OR code NOT LIKE 'AC-%'")[0].values[0][0];
     const ids = db2.exec('SELECT COUNT(*), COUNT(DISTINCT code) FROM owners')[0].values[0];
     check('upgrade-codes', 'Updating gives every existing owner a customer ID, all different', noId === 0 && ids[0] === ids[1], `owners without an ID: ${noId}; ${ids[1]} different IDs for ${ids[0]} owners`);
-    check('upgrade-roles', 'Updating from version 0.1 turns the Vet into an Admin and keeps every user', ver === CURRENT_SCHEMA && !roles.includes('VET') && roles.includes('ADMIN') && settingsLink === 1,
-      `schema ${ver}; roles now ${roles}; the former Vet still has Settings: ${settingsLink ? 'yes' : 'no'}`);
+    // Schema 29 (working hours, "How to use" videos) is there too.
+    const v29 = db2.exec("SELECT COUNT(*) FROM pragma_table_info('clinic_settings') WHERE name = 'working_hours'")[0].values[0][0] === 1 &&
+      db2.exec("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'help_videos'")[0].values[0][0] === 1;
+    check('upgrade-roles', 'Updating from version 0.1 turns the Vet into an Admin and keeps every user', ver === CURRENT_SCHEMA && v29 && !roles.includes('VET') && roles.includes('ADMIN') && settingsLink === 1,
+      `schema ${ver} (working hours and videos added: ${v29 ? 'yes' : 'NO'}); roles now ${roles}; the former Vet still has Settings: ${settingsLink ? 'yes' : 'no'}`);
   }
   check('upgrade', 'Updating an older install adds the clinic logo and details', loginLogo && sideLogo && String(row[0]).startsWith('data:image/png') && row[1] === '01227007428' && row[2] === '23 Montasser St, Al Huwaiteyah, Agouza, Giza Governorate 3753701' && row[3] === 'Where pets are people · شكراً لثقتكم',
     `0.1-style database (no logo, phone, address) reopened: logo on login ${loginLogo ? 'shown' : 'MISSING'}, in the sidebar ${sideLogo ? 'shown' : 'MISSING'}; stored logo ${String(row[0]).slice(0, 22)}…; phone ${row[1]}; address ${row[2]}; receipt footer "${row[3]}"`);

@@ -16,7 +16,8 @@ import { addDays, daysBetween, startOfDayIso, today } from '../lib/dates';
 import { Badge, Icon, StatusBadge, WaButton, speciesEmoji } from '../components/ui';
 import { QueueSection } from './IntakeForm';
 import { remindersLeft } from './Reminders';
-import { apptPet, apptWaText } from './Appointments';
+import { apptPet, apptWaText, useHoursLabel, useWorkingHours } from './Appointments';
+import { hoursOn } from '../lib/hours';
 
 const greeting = (h = new Date().getHours()) => (h < 12 ? 'login.morning' : h < 17 ? 'login.afternoon' : 'login.evening');
 
@@ -65,6 +66,8 @@ export function Dashboard() {
   const consentsBack = useQuery(consentsToCheck);
   const settings = useQuery(getSettings);
   const clinic = locale === 'ar' ? settings.name_ar : settings.name_en;
+  const hoursToday = hoursOn(useWorkingHours(), d);
+  const hoursLabel = useHoursLabel();
   const now = Date.now();
   const next = appts.find((a) => a.status === 'SCHEDULED' && new Date(a.scheduled_at).getTime() >= now - 15 * 60_000);
   const late = ward.reduce((s, r) => s + r.tasks.filter((x) => x.status === 'DUE' && new Date(x.due_at).getTime() < now - 10 * 60_000).length, 0);
@@ -124,7 +127,8 @@ export function Dashboard() {
   return (
     <div className="page dash">
       <header className="dash-hello">
-        <p className="dash-date">{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T12:00:00`))}</p>
+        <p className="dash-date">{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T12:00:00`))}
+          {' · '}{hoursToday ? t('hours.openToday', { hours: hoursLabel(hoursToday) }) : t('hours.closedToday')}</p>
         <h1>{t(greeting())}{firstName ? `${locale === 'ar' ? '، ' : ', '}${firstName}` : ''}</h1>
       </header>
 

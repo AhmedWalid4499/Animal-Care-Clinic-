@@ -50,6 +50,15 @@ interface DesktopBridge {
   updateOpenReleases(): Promise<void>;
   updateMoveToApplications(): Promise<boolean>;
   onUpdateState(cb: (s: UpdateState) => void): () => void;
+  // "How to use" videos (src/lib/videos.ts)
+  videoPick(): Promise<{ handle: string; name: string; size: number; mime: string } | null>;
+  videoStore(id: string, handle: string): Promise<boolean>;
+  videoList(): Promise<string[]>;
+  videoRemove(id: string): Promise<boolean>;
+  videoOpenExternal(id: string): Promise<true | string>;
+  videoUpload(id: string, url: string, token: string): Promise<{ ok: boolean; status: number; error?: string }>;
+  videoDownload(id: string, name: string, url: string, token: string): Promise<{ ok: boolean; status: number; error?: string }>;
+  onVideoProgress(cb: (p: { id: string; dir: 'up' | 'down'; done: number; total: number }) => void): () => void;
 }
 
 declare global {
@@ -61,6 +70,8 @@ declare global {
 
 const desktop = typeof window !== 'undefined' ? window.clinicDesktop : undefined;
 export const isDesktop = !!desktop;
+/** The desktop bridge itself, for modules with their own platform layer (src/lib/videos.ts). */
+export const desktopBridge = desktop;
 
 // ---- which device the web app runs on (cloud build: phone, Chromebook, any browser) ----
 export type DeviceKind = 'desktop' | 'chromebook' | 'android' | 'iphone' | 'ipad' | 'browser';

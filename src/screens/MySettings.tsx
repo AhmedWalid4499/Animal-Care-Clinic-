@@ -1,10 +1,12 @@
 // Settings for everyone who is not an Admin (Doctors, Assistants): this computer's app updates and their own account.
 // The Admin's full Settings (clinic, prices, users, data…) stay at /settings.
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp, type Theme } from '../lib/app';
 import type { Locale } from '../db/types';
 import { isDesktop } from '../lib/platform';
 import { PageHead } from '../components/Layout';
+import { Icon } from '../components/ui';
 import { UpdatesSection } from '../components/Updates';
 import { ThisDeviceSection } from '../components/ThisDevice';
 import { ChangePasswordDialog } from '../components/Account';
@@ -16,7 +18,10 @@ export function MySettings() {
   if (!user) return null;
   return (
     <div className="page narrow">
-      <PageHead title={t('account.title')} sub={t('account.sub')} />
+      <PageHead title={t('account.title')} sub={t('account.sub')}>
+        {/* The How to use videos: in the sidebar on a computer; phones have no sidebar, so the way there is here. */}
+        <Link className="btn" to="/how-to"><Icon name="help" /> {t('nav.howto')}</Link>
+      </PageHead>
       {isDesktop ? (
         <UpdatesSection canChangeAuto={isAdmin} />
       ) : __CLOUD__ ? (

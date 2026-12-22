@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
 import { useApp, useQuery } from '../lib/app';
@@ -25,9 +25,10 @@ import { OnlineBookingSection } from '../components/OnlineBooking';
 import { serverUrl } from '../sync/engine';
 import { ActivityTab } from './Activity';
 import { WhatsAppTab } from '../components/WhatsAppAuto';
+import { WEEK_ORDER, DEFAULT_HOURS, anyOpenDay, clock, parseHours, span, stringifyHours, validDay, weekdayName, type DayHours, type WeekHours } from '../lib/hours';
 import { PRICE_CATEGORIES, ROLES, SPECIES, highestRole, userRoles, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
 
-type Tab = 'clinic' | 'updates' | 'users' | 'lab' | 'devices' | 'whatsapp' | 'activity' | 'data';
+type Tab = 'clinic' | 'hours' | 'updates' | 'users' | 'lab' | 'devices' | 'whatsapp' | 'activity' | 'data';
 // Moved out of Settings (7 Nov 2026): old links still land in the right place.
 const MOVED: Record<string, string> = { prices: '/prices', vaccines: '/stock/vaccines', drugs: '/stock/drugs', templates: '/templates' };
 
@@ -41,9 +42,12 @@ export function Settings() {
   if (MOVED[tab]) return <Navigate to={MOVED[tab]} replace />;
   return (
     <div className="page">
-      <PageHead title={t('settings.title')} />
+      <PageHead title={t('settings.title')}>
+        {/* The How to use videos: in the sidebar on a computer; phones have no sidebar, so the way there is here. */}
+        <Link className="btn" to="/how-to"><Icon name="help" /> {t('nav.howto')}</Link>
+      </PageHead>
       <div className="tabs" style={{ marginTop: -18, marginBottom: 18 }}>
-        {(['clinic', ...(isDesktop || __CLOUD__ ? ['updates'] : []), 'users', 'lab', ...(serverUrl() ? ['devices', 'whatsapp'] : []), 'activity', 'data'] as Tab[]).map((k) => (
+        {(['clinic', 'hours', ...(isDesktop || __CLOUD__ ? ['updates'] : []), 'users', 'lab', ...(serverUrl() ? ['devices', 'whatsapp'] : []), 'activity', 'data'] as Tab[]).map((k) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>
             {k === 'whatsapp' ? t('waAuto.tab') : k === 'lab' ? t('labAccounts.tab') : t(`settings.${k}`)}{k === 'updates' && updateReady ? <span className="dot-badge" aria-label={t('updates.readyShort')} /> : null}
           </button>
@@ -51,6 +55,7 @@ export function Settings() {
       </div>
       <div key={tab} className="tab-enter">
         {tab === 'clinic' && <ClinicTab />}
+        {tab === 'hours' && <HoursTab />}
         {tab === 'updates' && (__CLOUD__ ? <ThisDeviceSection /> : <UpdatesSection />)}
         {tab === 'users' && <UsersTab />}
         {tab === 'lab' && <LabAccountsTab />}
@@ -104,6 +109,70 @@ function ClinicTab() {
     </form>
     <OnlineBookingSection />
     </>
+  );
+}
+
+/** Working days and hours (Admin). Appointments, online booking and the clinic page use them. */
+function HoursTab() {
+  const { t, toast, locale, fmt } = useApp();
+  const s = useQuery(getSettings);
+  const [w, setW] = useState<WeekHours>(() => parseHours(s.working_hours));
+  const setDay = (day: number, v: DayHours | null) => setW(w.map((d, i) => (i === day ? v : d)));
+  // A day switched on takes the hours of the nearest open day before it (in the Saturday-first week).
+  const hoursBefore = (day: number): DayHours => {
+    const order = WEEK_ORDER.slice(0, WEEK_ORDER.indexOf(day)).reverse().concat(WEEK_ORDER.slice(WEEK_ORDER.indexOf(day) + 1));
+    const from = order.map((d) => w[d]).find((d): d is DayHours => !!d && validDay(d));
+    return from ? { ...from } : { ...(DEFAULT_HOURS.find((d): d is DayHours => !!d) ?? { open: '17:00', close: '22:00' }) };
+  };
+  const first = WEEK_ORDER.map((d) => w[d]).find((d): d is DayHours => !!d);
+  const bad = w.some((d) => d && !validDay(d));
+  const summary = (d: DayHours) => `${clock(fmt.time, d.open)} – ${d.close === '00:00' ? t('hours.midnight') : clock(fmt.time, d.close)} · ${t('hours.length', { h: fmt.num((span(d).to - span(d).from) / 60) })}`;
+  return (
+    <form
+      style={{ maxWidth: 720 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (bad) return;
+        saveSettings({ working_hours: stringifyHours(w) });
+        toast(t('app.saved'));
+      }}
+    >
+      <p className="muted small" style={{ marginTop: 0 }}>{t('hours.hint')}</p>
+      <div className="hours">
+        {WEEK_ORDER.map((day) => {
+          const d = w[day];
+          return (
+            <div key={day} className={`hours-row ${d ? '' : 'closed'}`}>
+              <b className="day">{weekdayName(locale, day)}</b>
+              <label className="check">
+                <input type="checkbox" checked={!!d} onChange={(e) => setDay(day, e.target.checked ? hoursBefore(day) : null)} />
+                {d ? t('hours.openDay') : t('hours.closed')}
+              </label>
+              {d && (
+                <div className="times">
+                  <label className="field">
+                    <span>{t('hours.from')}</span>
+                    <input type="time" value={d.open} step={900} required onChange={(e) => setDay(day, { ...d, open: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>{t('hours.to')}</span>
+                    <input type="time" value={d.close} step={900} required onChange={(e) => setDay(day, { ...d, close: e.target.value })} />
+                  </label>
+                </div>
+              )}
+              {d && (validDay(d) ? <span className="faint small">{summary(d)}</span> : <span className="err small">{t('hours.closeAfterOpen')}</span>)}
+            </div>
+          );
+        })}
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button type="button" className="btn sm" disabled={!first || !validDay(first)} onClick={() => first && setW(w.map((d) => (d ? { ...first } : null)))}>
+          {t('hours.sameForAll')}
+        </button>
+      </div>
+      {!anyOpenDay(w) && <p className="note warn" style={{ marginTop: 12 }}>{t('hours.noneOpen')}</p>}
+      <div className="actionbar"><button className="btn primary" disabled={bad}>{t('common.save')}</button></div>
+    </form>
   );
 }
 

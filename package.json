@@ -39,6 +39,15 @@
       "build/icon.png",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "docs/how-to",
+        "to": "how-to",
+        "filter": [
+          "*.mp4"
+        ]
+      }
+    ],
     "afterPack": "build/mac-adhoc-sign.cjs",
     "publish": [
       {
