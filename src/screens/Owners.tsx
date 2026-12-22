@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { findDuplicatePhone, getOwner, getSettings, saveOwner, searchOwners, type OwnerInput } from '../db/repo';
 import { telUrl } from '../lib/whatsapp';
-import { Badge, Dialog, Field, Icon, Meta, Section, WaButton, rowProps } from '../components/ui';
+import { Badge, Dialog, Field, Icon, Meta, OwnerCode, Section, WaButton, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import type { Owner } from '../db/types';
 
@@ -54,7 +54,7 @@ export function OwnersList() {
               {rows.map((o) => (
                 <tr key={o.id} className={`link ${o.status === 'ARCHIVED' ? 'greyed' : ''}`} {...rowProps(() => nav(`/owners/${o.id}`))}>
                   <td>
-                    <b><bdi>{o.full_name}</bdi></b> {o.status === 'ARCHIVED' && <Badge>{t('owners.archived')}</Badge>}
+                    <b><bdi>{o.full_name}</bdi></b> <OwnerCode code={o.code} plain /> {o.status === 'ARCHIVED' && <Badge>{t('owners.archived')}</Badge>}
                     <div className="only-sm muted small"><bdi>{o.phone}</bdi></div>
                   </td>
                   <td className="muted">{o.pet_names ? <Meta items={o.pet_names.split(', ')} /> : '—'}</td>
@@ -130,6 +130,11 @@ export function OwnerFormPage() {
           <Field label={t('common.notes')} className="span2" optional>
             <textarea value={f.notes ?? ''} onChange={set('notes')} />
           </Field>
+          <Field label={t('waAuto.tab')} hint={t('waAuto.optOutHint')} className="span2" group>
+            <label className="check">
+              <input type="checkbox" checked={!!f.wa_opt_out} onChange={(e) => setF({ ...f, wa_opt_out: e.target.checked })} /> {t('waAuto.optOut')}
+            </label>
+          </Field>
         </div>
         </Section>
         <div className="actionbar">
@@ -157,5 +162,5 @@ export function OwnerFormPage() {
 }
 
 function pick(o: Owner): OwnerInput {
-  return { full_name: o.full_name, phone: o.phone, whatsapp: o.whatsapp, email: o.email, address: o.address, national_id: o.national_id, notes: o.notes };
+  return { full_name: o.full_name, phone: o.phone, whatsapp: o.whatsapp, email: o.email, address: o.address, national_id: o.national_id, notes: o.notes, wa_opt_out: !!o.wa_opt_out };
 }

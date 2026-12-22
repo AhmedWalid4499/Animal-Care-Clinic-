@@ -1,42 +1,73 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApp, useQuery } from '../lib/app';
 import {
   addAttachment, getAttachmentBytes, getPet, getSettings, lastWeight, markVaccinationReminded, petAppointments, petAttachments,
-  petVaccinations, petVisits, petWeights, visitInvoice,
-} from '../db/repo';
+  petChartMarks, petVaccinations, petVisits, petWeights, visitInvoice, petConsents, shownCode } from '../db/repo';
+import { DentalTab } from '../components/DentalChart';
+import { VisionTab } from '../components/EyeChart';
+import { BodyTab } from '../components/BodyChart';
+import { bodyPartName, hasBody, type BodyAnimal } from '../lib/body';
+import { splitConditions, toothById, type Animal } from '../lib/dental';
 import { ageParts, daysBetween, today } from '../lib/dates';
 import { platform } from '../lib/platform';
 import { get } from '../db/core';
 import { downloadAttachment, serverUrl } from '../sync/engine';
-import { Badge, Facts, Field, Icon, Menu, Meta, PetAvatar, Section, StatusBadge, WaButton, rowProps } from '../components/ui';
+import { Badge, Facts, Field, Icon, Menu, Meta, OwnerCode, PetAlerts, PetAvatar, SavePdfButton, Section, SheetAddress, StatusBadge, WaButton, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { useLatestVaccinations } from '../components/PatientAside';
 import { telUrl } from '../lib/whatsapp';
+import { ExamSummary, examParts } from '../components/Exam';
+import { PetExamTab } from './ExamStats';
+import { LabsTab } from './Labs';
+import { isImage, useImages } from './Documents';
 import { ATTACHMENT_KINDS, type AttachmentKind } from '../db/types';
+import { RxArchive } from '../components/RxArchive';
+import { RequestsTab } from '../components/RequestsTab';
+import { mimeOf } from '../lib/mime';
+import { PetPackagesPanel } from './Packages';
 
-type Tab = 'timeline' | 'vaccinations' | 'weight' | 'files';
+type Tab = 'timeline' | 'vaccinations' | 'prescriptions' | 'weight' | 'exam' | 'labs' | 'requests' | 'files' | 'dental' | 'vision' | 'body';
+/** The record in four groups, so eleven tabs read as a short, ordered list: the history first, then tests, then the body charts. */
+/** Drawings and wide tables get the whole width; the owner and details stay beside the rest. */
+const WIDE = new Set<Tab>(['exam', 'dental', 'vision', 'body']);
+const TAB_GROUPS: [string, Tab[]][] = [
+  ['history', ['timeline', 'vaccinations', 'prescriptions']],
+  ['measures', ['weight', 'exam']],
+  ['tests', ['labs', 'requests', 'files']],
+  ['charts', ['dental', 'vision', 'body']],
+];
+/** Dental and Vision (change request, 19 Nov 2026) are drawn for dogs and cats only. */
+const hasCharts = (species: string) => species === 'DOG' || species === 'CAT';
 
 export function PetRecord() {
   const { id = '' } = useParams();
   const [sp, setSp] = useSearchParams();
-  const tab = (sp.get('tab') as Tab) || 'timeline';
-  const { t, fmt, canVisit, locale } = useApp();
+  const askedTab = (sp.get('tab') as Tab) || 'timeline';
+  const { t, fmt, canVisit, canIntake, locale } = useApp();
   const nav = useNavigate();
   const pet = useQuery(() => getPet(id), [id]);
   const settings = useQuery(getSettings);
   const weight = useQuery(() => lastWeight(id), [id]);
   const upcoming = useQuery(() => petAppointments(id), [id]);
   const vaccines = useLatestVaccinations(id);
-  const counts = useQuery(() => ({ timeline: petVisits(id).length, vaccinations: petVaccinations(id).length, weight: petWeights(id).length, files: petAttachments(id).length }), [id]);
+  // On a phone the tabs are one scrolling row: keep the open one in view.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [askedTab]);
   if (!pet) return <div className="page">{t('common.notFound')}</div>;
   const age = pet.date_of_birth ? ageParts(pet.date_of_birth) : null;
+
+  const tabs = new Set<Tab>(['timeline', 'vaccinations', 'prescriptions', 'weight', 'exam', 'labs', 'requests', 'files', ...(hasCharts(pet.species) ? (['dental', 'vision'] as Tab[]) : []), ...(hasBody(pet.species) ? (['body'] as Tab[]) : [])]);
+  const tab = tabs.has(askedTab) ? askedTab : 'timeline';
 
   const due = vaccines[0];
   const dueIn = due ? daysBetween(today(), due.next_due_at!) : 0;
   const next = upcoming[0];
-  const canRecord = canVisit && pet.status === 'ACTIVE';
+  const active = pet.status === 'ACTIVE';
+  const go = (path: string) => () => nav(`/pets/${id}/${path}`);
 
   return (
     <div className="page">
@@ -47,22 +78,28 @@ export function PetRecord() {
         badge={pet.status !== 'ACTIVE' && <><StatusBadge ns="petStatus" value={pet.status} />{pet.deceased_at && <span className="muted small">{fmt.date(pet.deceased_at)}</span>}</>}
         sub={<Meta items={[t(`species.${pet.species}`), pet.breed, t(`sex.${pet.sex}`), !!pet.is_neutered && t('pets.neutered')]} />}
       >
-        {canRecord && (
-          <>
-            <button className="btn" onClick={() => nav(`/pets/${id}/intake`)}><Icon name="clipboard" /> {t('nav.intake')}</button>
-            <button className="btn primary" onClick={() => nav(`/pets/${id}/visits/new`)}><Icon name="plus" /> {t('nav.newVisit')}</button>
-          </>
-        )}
+        {canIntake && active && <button className={`btn${canVisit ? '' : ' primary'}`} onClick={go('intake')}><Icon name="clipboard" /> {t('nav.intake')}</button>}
+        {canVisit && active && <button className="btn primary" onClick={go('visits/new')}><Icon name="plus" /> {t('nav.newVisit')}</button>}
+        {/* Printouts and forms under one button (10 Nov 2026): the header had seven buttons in a row. */}
         <Menu
-          iconOnly
-          icon="more"
-          label={t('common.more')}
+          icon="print"
+          label={t('petRecord.printForms')}
           items={[
-            { label: t('pets.edit'), icon: 'edit', onClick: () => nav(`/pets/${id}/edit`) },
-            { label: t('petRecord.printSummary'), icon: 'print', onClick: () => nav(`/pets/${id}/print`) },
+            { icon: 'print', label: t('petRecord.printSummary'), onClick: go('print') },
+            canVisit && { icon: 'file', label: t('docs.reportButton'), onClick: go('report') },
+            { icon: 'syringe', label: t('certificate.button'), onClick: go('certificate') },
+            { icon: 'book', label: t('healthRecord.button'), onClick: go('health-record') },
+            canVisit && { icon: 'image', label: t('xray.button'), onClick: go('xray-request') },
+            canVisit && { icon: 'flask', label: t('labReq.button'), onClick: go('lab-request') },
+            active && { icon: 'sign', label: t('consent.button'), onClick: go('consent/new') },
+            active && { icon: 'clipboard', label: t('blankReport.button'), onClick: go('blank-report') },
+            { icon: 'qr', label: t('tag.button'), onClick: go('tag') },
           ]}
         />
+        <button className="btn" onClick={go('edit')}><Icon name="edit" /> {t('common.edit')}</button>
       </PageHead>
+
+      <PetAlerts flags={pet.alert_flags} note={pet.alert_note} className="big" />
 
       <dl className="strip">
         <div>
@@ -87,28 +124,50 @@ export function PetRecord() {
         </div>
       </dl>
 
-      <div className="with-aside">
-        <div className="panel">
-          <div className="tabs" role="tablist">
-            {(['timeline', 'vaccinations', 'weight', 'files'] as Tab[]).map((k) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>
-                {t(`petRecord.${k}`)} {counts[k] > 0 && <span className="count">{counts[k]}</span>}
-              </button>
-            ))}
-          </div>
-          <div key={tab} className="tab-enter">
-            {tab === 'timeline' && <Timeline petId={id} />}
-            {tab === 'vaccinations' && <Vaccinations petId={id} />}
-            {tab === 'weight' && <WeightChart petId={id} />}
-            {tab === 'files' && <Files petId={id} />}
+      <PetPackagesPanel petId={id} />
+
+      <div className="panel">
+        <div ref={tabsRef} className="tabs grouped" role="tablist" aria-label={t('petRecord.record')}>
+          {TAB_GROUPS.map(([g, list]) => {
+            const shown = list.filter((k) => tabs.has(k));
+            return shown.length > 0 && (
+              <div key={g} className="tab-group" role="presentation">
+                <span className="tab-label">{t(`petRecord.group.${g}`)}</span>
+                <div>
+                  {shown.map((k) => (
+                    <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>{t(`petRecord.${k}`)}</button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={WIDE.has(tab) ? 'stack' : 'with-aside'}>
+        <div className="stack">
+          <div className="panel">
+            <div key={tab} className="tab-enter">
+              {tab === 'timeline' && <Timeline petId={id} />}
+              {tab === 'vaccinations' && <Vaccinations petId={id} />}
+              {tab === 'prescriptions' && <RxArchive petId={id} />}
+              {tab === 'weight' && <WeightChart petId={id} />}
+              {tab === 'exam' && <PetExamTab petId={id} />}
+              {tab === 'labs' && <LabsTab petId={id} />}
+              {tab === 'requests' && <RequestsTab petId={id} active={active} />}
+              {tab === 'files' && <Files petId={id} />}
+              {tab === 'dental' && <DentalTab pet={pet} />}
+              {tab === 'vision' && <VisionTab pet={pet} />}
+              {tab === 'body' && <BodyTab pet={pet} />}
+            </div>
           </div>
         </div>
 
-        <aside className="stack">
+        {!WIDE.has(tab) && <aside className="stack">
           {pet.notes && <p className="note warn">{pet.notes}</p>}
           <Section title={t('pets.owner')} icon="users">
             <div>
-              <a href={`#/owners/${pet.owner_id}`}><b><bdi>{pet.owner_name}</bdi></b></a>
+              <a href={`#/owners/${pet.owner_id}`}><b><bdi>{pet.owner_name}</bdi></b></a> <OwnerCode code={pet.owner_code} ownerId={pet.owner_id} />
               <div className="muted num"><bdi>{pet.owner_phone}</bdi></div>
             </div>
             <div className="row fill">
@@ -119,16 +178,17 @@ export function PetRecord() {
               />
             </div>
           </Section>
-          {(pet.color || pet.microchip_no || upcoming.length > 1) && (
+          {(pet.color || pet.eye_color || pet.microchip_no || upcoming.length > 1) && (
             <Section title={t('petRecord.details')} icon="file">
               <Facts className="one" items={[
                 [t('pets.color'), pet.color],
+                hasCharts(pet.species) && !!pet.eye_color && [t('pets.eyeColor'), t(`eyeColor.${pet.eye_color}`)],
                 !!pet.microchip_no && [t('pets.microchip'), <bdi className="code">{pet.microchip_no}</bdi>],
                 upcoming.length > 1 && [t('petRecord.upcoming'), <>{upcoming.map((a) => <div key={a.id}><Meta items={[fmt.dateTime(a.scheduled_at), t(`visitType.${a.type}`)]} /></div>)}</>],
               ]} />
             </Section>
           )}
-        </aside>
+        </aside>}
       </div>
     </div>
   );
@@ -136,7 +196,7 @@ export function PetRecord() {
 
 /** Newest first. Every visit reads in the same order: what was found, why they came, vitals, treatment, drugs, vaccines, follow-up. */
 function Timeline({ petId }: { petId: string }) {
-  const { t, fmt, canVisit } = useApp();
+  const { t, fmt, canVisit, canIntake } = useApp();
   const nav = useNavigate();
   const visits = useQuery(() => petVisits(petId), [petId]);
   if (!visits.length) return <p className="empty">{t('petRecord.noVisits')}</p>;
@@ -171,7 +231,8 @@ function Timeline({ petId }: { petId: string }) {
                   <button className="btn ghost sm" onClick={() => nav(invId ? `/invoices/${invId}` : `/invoices/new?visit=${v.id}`)}>
                     <Icon name="receipt" /> {invId ? t('petRecord.invoiced') : t('petRecord.createInvoice')}
                   </button>
-                  {canVisit && <button className="btn ghost sm" onClick={() => nav(v.stage === 'WAITING' ? `/visits/${v.id}/intake` : `/visits/${v.id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>}
+                  {v.prescriptions.length > 0 && <button className="btn ghost sm" onClick={() => nav(`/visits/${v.id}/prescription`)}><Icon name="print" /> {t('rxSheet.button')}</button>}
+                  {(canVisit || (canIntake && v.stage === 'WAITING')) && <button className="btn ghost sm" onClick={() => nav(v.stage === 'WAITING' ? `/visits/${v.id}/intake` : `/visits/${v.id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>}
                 </div>
               </div>
               <dl className="kv">
@@ -186,6 +247,7 @@ function Timeline({ petId }: { petId: string }) {
                   </div>
                 )}
                 {vitals.length > 0 && <div><dt>{t('petRecord.vitals')}</dt><dd className="num"><Meta items={vitals} /></dd></div>}
+                {examParts(v, t).length > 0 && <div><dt>{t('exam.title')}</dt><dd><ExamSummary v={v} /></dd></div>}
                 {v.treatment_notes && <div><dt>{t('visits.treatment')}</dt><dd className="pre"><bdi>{v.treatment_notes}</bdi></dd></div>}
                 {v.prescriptions.length > 0 && (
                   <div>
@@ -302,9 +364,29 @@ function WeightChart({ petId }: { petId: string }) {
   );
 }
 
+/** A document icon with its type on a coloured band, as file managers show them: red PDF, blue DOC, green XLS. */
+function DocIcon({ name }: { name: string }) {
+  const ext = (name.split('.').pop() ?? '').toLowerCase();
+  const label = ext === 'jpeg' ? 'JPG' : ext === 'docx' ? 'DOC' : ext === 'xlsx' ? 'XLS' : ext.slice(0, 4).toUpperCase() || 'FILE';
+  const colour = ext === 'pdf' ? '#d93025' : /^docx?$/.test(ext) ? '#2b579a' : /^xlsx?$|^csv$/.test(ext) ? '#217346' : /^(png|jpe?g|gif|webp|heic|bmp)$/.test(ext) ? '#8e44ad' : ext === 'dcm' ? '#2e6f73' : '#6b7280';
+  return (
+    <svg className="doc-icon" viewBox="0 0 48 60" aria-hidden="true">
+      <path d="M4 2h28l12 12v42a2 2 0 01-2 2H4a2 2 0 01-2-2V4a2 2 0 012-2z" fill="var(--bg)" stroke="var(--rule-2)" strokeWidth="1.5" />
+      <path d="M32 2v10a2 2 0 002 2h10" fill="none" stroke="var(--rule-2)" strokeWidth="1.5" />
+      <rect x="0" y="34" width="40" height="15" rx="2" fill={colour} />
+      <text x="20" y="45" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff" fontFamily="system-ui, sans-serif">{label}</text>
+    </svg>
+  );
+}
+
 function Files({ petId }: { petId: string }) {
   const { t, fmt, user, toast } = useApp();
   const files = useQuery(() => petAttachments(petId), [petId]);
+  // Previews only for pictures already on this computer (no downloads just to draw a tile).
+  const localImages = files.filter((a) => isImage(a) && !!get('SELECT 1 FROM attachment_blobs WHERE attachment_id = ?', [a.id]));
+  const thumbs = useImages(localImages, true);
+  const consents = useQuery(() => petConsents(petId), [petId]);
+  const nav = useNavigate();
   const [kind, setKind] = useState<AttachmentKind>('LAB');
   const [fetching, setFetching] = useState<string | null>(null);
   const upload = async () => {
@@ -319,6 +401,22 @@ function Files({ petId }: { petId: string }) {
   };
   return (
     <div>
+      {consents.length > 0 && (
+        <section className="consents">
+          <h3>{t('consent.forms')}</h3>
+          <ul className="list">
+            {consents.map((c) => (
+              <li key={c.id} className="link" {...rowProps(() => nav(`/consents/${c.id}`))}>
+                <div className="main-col">
+                  <b>{c.procedure}</b>
+                  <div className="sub"><Meta items={c.signed_at ? [fmt.dateTime(c.signed_at), c.signer_name] : [fmt.dateTime(c.sent_at ?? c.created_at)]} /></div>
+                </div>
+                <Badge kind={c.status === 'SIGNED' ? 'ok' : c.status === 'RECEIVED' ? 'info' : c.status === 'AWAITING' ? 'warn' : undefined}>{t(`consent.status.${c.status}`)}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="row upload">
         <Field label={t('petRecord.kind')}>
           <select value={kind} onChange={(e) => setKind(e.target.value as AttachmentKind)}>
@@ -327,8 +425,9 @@ function Files({ petId }: { petId: string }) {
         </Field>
         <button className="btn primary" onClick={upload}><Icon name="upload" /> {t('petRecord.upload')}</button>
       </div>
-      <ul className="list">
-        {files.length === 0 && <li className="empty">{t('petRecord.noFiles')}</li>}
+      {files.length === 0 && <p className="empty">{t('petRecord.noFiles')}</p>}
+      {/* Files side by side as document tiles (like large icons in Windows), not one wide row each (14 Nov 2026). */}
+      <ul className="file-grid">
         {files.map((a) => {
           // Added on another device: the bytes come from the clinic server the first time it is opened here.
           const here = !!get('SELECT 1 FROM attachment_blobs WHERE attachment_id = ?', [a.id]);
@@ -343,13 +442,17 @@ function Files({ petId }: { petId: string }) {
             else toast(t('petRecord.fileNotHere'));
           };
           return (
-            <li key={a.id} className="link" {...rowProps(() => void open())}>
-              <span className="avatar sm"><Icon name="file" /></span>
-              <div className="main-col">
-                <b title={a.file_name}><bdi>{middleTruncate(a.file_name)}</bdi></b>
-                <div className="sub"><Meta items={[t(`attachmentKind.${a.kind}`), fmt.date(a.created_at), `${Math.max(1, Math.round((a.size_bytes ?? 0) / 1024))} KB`, !here && t('petRecord.onServer')]} /></div>
-              </div>
-              <span className="btn sm">{fetching === a.id ? '…' : t('common.open')}</span>
+            <li key={a.id}>
+              <button type="button" className="file-tile" title={a.file_name} onClick={() => void open()}>
+                <span className="file-thumb">
+                  {isImage(a) && thumbs[a.id] ? <img src={thumbs[a.id]!} alt="" /> : <DocIcon name={a.file_name} />}
+                  {fetching === a.id && <span className="file-busy">…</span>}
+                  {!here && <span className="file-cloud" title={t('petRecord.onServer')}><Icon name="cloud" /></span>}
+                </span>
+                <span className="file-name" dir="auto">{a.file_name}</span>
+                <span className="file-sub"><Meta items={[t(`attachmentKind.${a.kind}`), fmt.date(a.created_at)]} /></span>
+                <span className="file-sub" dir="ltr">{Math.max(1, Math.round((a.size_bytes ?? 0) / 1024))} KB</span>
+              </button>
             </li>
           );
         })}
@@ -358,18 +461,6 @@ function Files({ petId }: { petId: string }) {
   );
 }
 
-/** Shorten a long file name in the middle, so its ending (version, extension) stays readable. */
-function middleTruncate(name: string, max = 44) {
-  if (name.length <= max) return name;
-  const dot = name.lastIndexOf('.');
-  const tail = Math.min((dot > 0 ? name.length - dot : 0) + 6, max - 4);
-  return `${name.slice(0, max - tail - 1)}…${name.slice(name.length - tail)}`;
-}
-
-function mimeOf(name: string) {
-  const ext = name.split('.').pop()?.toLowerCase() ?? '';
-  return ({ pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', txt: 'text/plain', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dcm: 'application/dicom' } as Record<string, string>)[ext] ?? 'application/octet-stream';
-}
 
 /** Print / PDF summary of the pet record (A5, print CSS). */
 export function PetSummaryPrint() {
@@ -378,9 +469,29 @@ export function PetSummaryPrint() {
   const pet = useQuery(() => getPet(id), [id]);
   const visits = useQuery(() => petVisits(id), [id]);
   const vacc = useQuery(() => petVaccinations(id), [id]);
+  const marks = useQuery(() => petChartMarks(id), [id]);
   const settings = useQuery(getSettings);
   const nav = useNavigate();
   if (!pet) return null;
+  // Dental, eye and body findings that are not "normal" (change requests 19 and 20 Nov), one line each.
+  const findings = hasCharts(pet.species) || hasBody(pet.species)
+    ? marks.filter((m) => (m.conditions || m.notes) && (m.chart === 'BODY' ? hasBody(pet.species) : hasCharts(pet.species))).map((m) => {
+      let where: string;
+      if (m.chart === 'BODY') where = bodyPartName(t, pet.species as BodyAnimal, m.part) ?? m.part;
+      else if (m.part === 'MOUTH') where = t('dental.general');
+      else if (m.part === 'EYES') where = t('vision.general');
+      else if (m.chart === 'VISION') {
+        const [side, part] = m.part.split('.');
+        where = `${t(`vision.part.${part}`)}, ${t(`vision.short${side}`)}`;
+      } else {
+        const td = toothById(pet.species as Animal, m.part);
+        where = td ? `${m.part} ${t(td.deciduous ? 'dental.toothNameBaby' : 'dental.toothName', { where: t(`dental.where.${td.jaw}_${td.side}`), kind: t(`dental.kind.${td.type}${td.ordinal}`) })}` : t(`dental.soft.${m.part}.name`);
+      }
+      const ns = m.chart === 'BODY' ? 'bodyCond' : m.chart === 'VISION' ? 'eyeCond' : /^\d/.test(m.part) ? 'toothCond' : 'softCond';
+      const what = [splitConditions(m.conditions).map((c) => t(`${ns}.${c}`)).join(', '), m.severity ? t(`charts.sev${m.severity}`) : '', m.notes ?? ''].filter(Boolean).join(', ');
+      return { id: m.id, chart: m.chart, where, what };
+    })
+    : [];
   const age = pet.date_of_birth ? ageParts(pet.date_of_birth) : null;
   const seen = new Set<string>();
   const latestVacc = vacc.filter((x) => (seen.has(x.vaccine_type_id) ? false : (seen.add(x.vaccine_type_id), true)));
@@ -389,22 +500,23 @@ export function PetSummaryPrint() {
       <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <button className="btn primary" onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
+        <SavePdfButton owner={pet.owner_name} pet={pet.name} doc={t('petRecord.summaryTitle')} />
       </div>
       <div className="sheet-wrap">
         <div className="sheet a5">
           <div className="head">
             <div>
               <b style={{ fontSize: 15 }}>{locale === 'ar' ? settings.name_ar : settings.name_en}</b>
-              <div style={{ fontSize: 10 }}><Meta items={[settings.address, settings.phone]} /></div>
+              <div style={{ fontSize: 10 }}>{settings.phone && <span className="ltr">{settings.phone}</span>}</div>
             </div>
             {settings.logo_url && <img src={settings.logo_url} alt="" />}
           </div>
           <h2 style={{ marginBottom: 6 }}>{t('petRecord.summaryTitle')} — {pet.name}</h2>
           <table>
             <tbody>
-              <tr><td>{t('pets.species')}</td><td><Meta items={[t(`species.${pet.species}`), pet.breed]} /></td><td>{t('pets.sex')}</td><td><Meta items={[t(`sex.${pet.sex}`), !!pet.is_neutered && t('pets.neutered')]} /></td></tr>
+              <tr><td>{t('pets.species')}</td><td>{t(`species.${pet.species}`)}{pet.breed ? `, ${pet.breed}` : ''}</td><td>{t('pets.sex')}</td><td>{t(`sex.${pet.sex}`)}{pet.is_neutered ? `, ${t('pets.neutered')}` : ''}</td></tr>
               <tr><td>{t('pets.dob')}</td><td>{fmt.date(pet.date_of_birth)}{age ? ` (${t('pets.ageValue', { y: age.years, m: age.months })})` : ''}</td><td>{t('pets.microchip')}</td><td className="ltr">{pet.microchip_no || '—'}</td></tr>
-              <tr><td>{t('pets.owner')}</td><td>{pet.owner_name}</td><td>{t('owners.phone')}</td><td className="ltr">{pet.owner_phone}</td></tr>
+              <tr><td>{t('pets.owner')}</td><td>{pet.owner_name}{shownCode(pet.owner_code) ? `, ${pet.owner_code}` : ''}</td><td>{t('owners.phone')}</td><td className="ltr">{pet.owner_phone}</td></tr>
             </tbody>
           </table>
           <h3 style={{ margin: '12px 0 4px' }}>{t('petRecord.vaccinations')}</h3>
@@ -412,6 +524,14 @@ export function PetSummaryPrint() {
             <thead><tr><th>{t('visits.vaccine')}</th><th>{t('petRecord.administered')}</th><th>{t('petRecord.nextDue')}</th></tr></thead>
             <tbody>{latestVacc.length ? latestVacc.map((x) => <tr key={x.id}><td>{x.vaccine}</td><td>{fmt.date(x.administered_at)}</td><td>{fmt.date(x.next_due_at)}</td></tr>) : <tr><td colSpan={3}>—</td></tr>}</tbody>
           </table>
+          {findings.length > 0 && (
+            <>
+              <h3 style={{ margin: '12px 0 4px' }}>{t('petRecord.chartFindings')}</h3>
+              <table>
+                <tbody>{findings.map((f) => <tr key={f.id}><td>{f.where}</td><td>{f.what}</td></tr>)}</tbody>
+              </table>
+            </>
+          )}
           <h3 style={{ margin: '12px 0 4px' }}>{t('petRecord.timeline')}</h3>
           <table>
             <thead><tr><th>{t('common.date')}</th><th>{t('common.type')}</th><th>{t('visits.diagnosis')}</th><th className="r">{t('common.kg')}</th></tr></thead>
@@ -420,13 +540,14 @@ export function PetSummaryPrint() {
                 <tr key={v.id}>
                   <td>{fmt.date(v.visited_at)}</td>
                   <td>{t(`visitType.${v.type}`)}</td>
-                  <td>{v.diagnosis || v.complaint || '—'}{v.prescriptions.length > 0 && <div><Meta items={v.prescriptions.map((r) => r.drug)} /></div>}</td>
+                  <td>{v.diagnosis || v.complaint || '—'}{v.prescriptions.length ? `, ${v.prescriptions.map((r) => r.drug).join(', ')}` : ''}</td>
                   <td className="r">{v.weight_kg != null ? fmt.num(v.weight_kg, 2) : ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="foot">{fmt.date(new Date().toISOString())}</div>
+          <SheetAddress address={settings.address} />
         </div>
       </div>
     </div>

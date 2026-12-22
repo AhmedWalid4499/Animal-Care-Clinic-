@@ -2,7 +2,7 @@
 import { useApp, useQuery } from '../lib/app';
 import { getPet, lastWeight, petVaccinations, petVisits } from '../db/repo';
 import { addDays, ageParts, today } from '../lib/dates';
-import { Facts, Meta, PetAvatar } from './ui';
+import { Facts, Meta, OwnerCode, PetAlerts, PetAvatar } from './ui';
 
 /** Latest vaccination of each type, soonest due first. */
 export function useLatestVaccinations(petId: string) {
@@ -31,9 +31,10 @@ export function PatientAside({ petId, visitId }: { petId: string; visitId?: stri
           <div className="main-col">
             <b><bdi>{pet.name}</bdi></b>
             <div className="sub"><Meta items={[t(`species.${pet.species}`), pet.breed]} /></div>
-            <div className="sub"><bdi>{pet.owner_name}</bdi></div>
+            <div className="sub"><bdi>{pet.owner_name}</bdi> <OwnerCode code={pet.owner_code} plain /></div>
           </div>
         </div>
+        <PetAlerts flags={pet.alert_flags} note={pet.alert_note} />
         {pet.notes && <p className="note warn">{pet.notes}</p>}
         <Facts className="one" items={[
           [t('pets.sex'), <Meta items={[t(`sex.${pet.sex}`), !!pet.is_neutered && t('pets.neutered')]} />],

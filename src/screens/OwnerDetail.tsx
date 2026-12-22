@@ -4,8 +4,10 @@ import { useApp, useQuery } from '../lib/app';
 import { getOwner, getSettings, ownerBalance, ownerInvoices, ownerPets, setOwnerStatus } from '../db/repo';
 import { ageParts } from '../lib/dates';
 import { telUrl } from '../lib/whatsapp';
-import { Badge, Confirm, Facts, Icon, Menu, Meta, PetAvatar, Section, StatusBadge, WaButton, rowProps } from '../components/ui';
+import { Badge, Confirm, Facts, Icon, Menu, Meta, OwnerCode, PetAvatar, Section, StatusBadge, WaButton, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
+import { OwnerPageSection } from '../components/OwnerPage';
+import { RxArchive } from '../components/RxArchive';
 
 export function OwnerDetail() {
   const { id = '' } = useParams();
@@ -29,6 +31,7 @@ export function OwnerDetail() {
         title={owner.full_name}
         crumb={{ to: '/owners', label: t('nav.ownersPets') }}
         badge={<>
+          <OwnerCode code={owner.code} plain />
           {balance > 0 && <Badge kind="bad">{t('owners.owes', { amount: fmt.money(balance) })}</Badge>}
           {!active && <Badge>{t('owners.archived')}</Badge>}
         </>}
@@ -86,15 +89,21 @@ export function OwnerDetail() {
               )}
             </ul>
           </Section>
+
+          <Section title={t('rxArchive.title')} icon="pill" className="rx-archive-section">
+            <p className="muted small">{t('rxArchive.hint')}</p>
+            <RxArchive ownerId={id} />
+          </Section>
         </div>
 
-        <aside>
+        <aside className="stack">
           <Section title={t('owners.contact')} icon="phone">
             <div className="row fill">
               <a className="btn" href={telUrl(owner.phone)}><Icon name="phone" /> {t('common.call')}</a>
               <WaButton phone={owner.whatsapp || owner.phone} text={t('wa.general', { owner: owner.full_name, clinic })} />
             </div>
             <Facts className="one" items={[
+              [t('owners.code'), <OwnerCode code={owner.code} plain />],
               [t('owners.phone'), <bdi>{owner.phone}</bdi>],
               !!owner.whatsapp && owner.whatsapp !== owner.phone && [t('owners.whatsapp'), <bdi>{owner.whatsapp}</bdi>],
               [t('owners.address'), owner.address],
@@ -103,6 +112,7 @@ export function OwnerDetail() {
               [t('common.notes'), owner.notes],
             ]} />
           </Section>
+          <OwnerPageSection owner={owner} />
         </aside>
       </div>
 

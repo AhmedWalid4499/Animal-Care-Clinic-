@@ -3,11 +3,15 @@ import {
   Archive, Ban, Bell, Bird, Building2, CalendarDays, Cat, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cloud, Database, Dog, Download, Ellipsis,
   Eye, EyeOff, FileText, HardDriveDownload, House, KeyRound, Languages, LogOut, Mail, MessageCircle, Monitor, MonitorSmartphone, Moon, PawPrint, Pencil, Phone,
   Pill, Plus, Printer, Rabbit, ReceiptText, RefreshCw, Search, Send, Settings as SettingsIcon, Stethoscope, Sun, Syringe, Tag, Turtle, Upload, UserPlus,
-  UsersRound, X, type LucideIcon,
+  UsersRound, X, Activity, BedDouble, Biohazard, BookOpen, Boxes, Calculator, ChartColumn, CircleHelp, Clock, Crown, FileDown, FlaskConical, Globe, HeartPulse,
+  IdCard, Image as ImageIcon, MapPin, Mic, MicOff, Package, Paperclip, Pause, Play, QrCode as QrIcon, Rat, ShieldAlert, Signature, Siren, Smile, Star, Trash2,
+  TriangleAlert, Truck, Video, Zap, Menu as MenuIcon, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useQuery } from '../lib/app';
 import { searchPets, type PetOption } from '../db/repo';
 import { openWhatsApp } from '../lib/whatsapp';
+import { isDesktop, pdfName, platform } from '../lib/platform';
+import { QrCode, clinicPageUrl } from './Qr';
 
 // ---------- icons (Lucide, one stroke weight everywhere) ----------
 const icons: Record<string, LucideIcon> = {
@@ -17,15 +21,36 @@ const icons: Record<string, LucideIcon> = {
   monitor: Monitor, syringe: Syringe, pill: Pill, down: ChevronDown, prev: ChevronLeft, next: ChevronRight, archive: Archive, cloud: Cloud,
   download: Download, upload: Upload, save: HardDriveDownload, mail: Mail, building: Building2, tag: Tag, laptop: MonitorSmartphone,
   database: Database, refresh: RefreshCw, check: Check, ban: Ban, userPlus: UserPlus,
-  DOG: Dog, CAT: Cat, BIRD: Bird, RABBIT: Rabbit, REPTILE: Turtle, OTHER: PawPrint,
+  chart: ChartColumn, box: Package, pdf: FileDown, help: CircleHelp, qr: QrIcon, paperclip: Paperclip, mic: Mic, micOff: MicOff, clock: Clock, smile: Smile,
+  trash: Trash2, idcard: IdCard, back: ChevronLeft, leave: LogOut, image: ImageIcon, play: Play, pause: Pause, menu: MenuIcon, bed: BedDouble, warn: TriangleAlert,
+  siren: Siren, globe: Globe, sign: Signature, pin: MapPin, truck: Truck, flask: FlaskConical, exam: Activity, dose: Calculator, crown: Crown, packages: Boxes,
+  book: BookOpen, video: Video, star: Star,
+  AGGRESSIVE: TriangleAlert, ALLERGY: ShieldAlert, INFECTIOUS: Biohazard, DIABETIC: Syringe, HEART: HeartPulse, EPILEPSY: Zap,
+  HAMSTER: Rat, TURTLE: Turtle, DOG: Dog, CAT: Cat, BIRD: Bird, RABBIT: Rabbit, REPTILE: Turtle, OTHER: PawPrint,
 };
 export function Icon({ name }: { name: string }) {
   const I = icons[name] ?? PawPrint;
-  return <I className={name === 'prev' || name === 'next' || name === 'send' ? 'flip' : undefined} strokeWidth={1.75} aria-hidden="true" />;
+  return <I className={name === 'prev' || name === 'next' || name === 'send' || name === 'back' ? 'flip' : undefined} strokeWidth={1.75} aria-hidden="true" />;
 }
 
 export function PetAvatar({ photo, species, size }: { photo?: string | null; species: string; size?: 'sm' }) {
   return <span className={`avatar ${size ?? ''} sp-${species}`}>{photo ? <img src={photo} alt="" /> : <Icon name={species} />}</span>;
+}
+
+/** Patient alerts as chips: dangers red, chronic conditions amber, each with its own icon and words. Renders nothing without alerts. */
+const ALERT_DANGER = new Set(['AGGRESSIVE', 'ALLERGY', 'INFECTIOUS']);
+export function PetAlerts({ flags, note, className }: { flags: string | null | undefined; note?: string | null; className?: string }) {
+  const { t } = useApp();
+  const list = (flags ?? '').split(',').map((f) => f.trim()).filter(Boolean);
+  if (!list.length && !note?.trim()) return null;
+  return (
+    <div className={`pet-alerts ${className ?? ''}`} role="note" aria-label={t('alerts.title')}>
+      {list.map((f) => (
+        <span key={f} className={`alert-chip ${ALERT_DANGER.has(f) ? 'danger' : 'caution'}`}><Icon name={f in icons && f !== 'OTHER' ? f : 'warn'} /> {t(`alerts.flag.${f}`)}</span>
+      ))}
+      {note?.trim() && <span className={`alert-chip note ${list.some((f) => ALERT_DANGER.has(f)) ? 'danger' : 'caution'}`}><bdi>{note.trim()}</bdi></span>}
+    </div>
+  );
 }
 
 // ---------- text and layout primitives ----------
@@ -187,12 +212,39 @@ export function Badge({ kind, children }: { kind?: 'ok' | 'warn' | 'bad' | 'info
 }
 
 const statusKind: Record<string, 'ok' | 'warn' | 'bad' | 'info' | undefined> = {
-  PAID: 'ok', PARTIAL: 'warn', UNPAID: 'bad', VOID: undefined, SCHEDULED: 'info', DONE: 'ok', NO_SHOW: 'bad', CANCELLED: undefined,
+  PAID: 'ok', PARTIAL: 'warn', UNPAID: 'bad', VOID: undefined, REQUESTED: 'warn', SCHEDULED: 'info', DONE: 'ok', NO_SHOW: 'bad', CANCELLED: undefined,
   ACTIVE: 'ok', DECEASED: undefined, TRANSFERRED: undefined, ARCHIVED: undefined,
 };
 export function StatusBadge({ ns, value }: { ns: string; value: string }) {
   const { t } = useApp();
   return <Badge kind={statusKind[value]}>{t(`${ns}.${value}`)}</Badge>;
+}
+
+/** "Save As PDF" on a printable document; the file is named "<client> - <pet> - <document>.pdf". */
+export function SavePdfButton({ owner, pet, doc, size = 'A5', disabled }: { owner: string | null | undefined; pet?: string | null; doc: string; size?: 'A4' | 'A5'; disabled?: boolean }) {
+  const { t, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const file = await platform.savePdf(pdfName(owner, pet, doc), size);
+      if (file) {
+        setSaved(file);
+        toast(t('common.pdfSaved', { file: file.split(/[\\/]/).pop() ?? file }));
+      }
+    } catch {
+      toast(t('common.pdfFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className="btn no-print" disabled={busy || disabled} onClick={() => void save()}><Icon name="pdf" /> {t('common.savePdf')}</button>
+      {isDesktop && saved && <button className="btn sm no-print" onClick={() => platform.showItem(saved)}>{t('settings.showInFolder')}</button>}
+    </>
+  );
 }
 
 /** WhatsApp click-to-chat button. onSent runs after opening (sets reminder_sent_at). */
@@ -215,6 +267,20 @@ export function WaButton({ phone, text, onSent, label, small }: { phone: string 
   );
 }
 
+/**
+ * The customer ID as a chip that opens the customer (Owner detail). A temporary ID (made offline, not synced yet)
+ * shows as "ID after sync".
+ */
+export function OwnerCode({ code, ownerId, plain }: { code: string | null | undefined; ownerId?: string; plain?: boolean }) {
+  const { t } = useApp();
+  // No ID yet (a linked laptop waits for the clinic server to number the owner) reads the same as a temporary one.
+  if (!code || code.startsWith('TMP-')) return <span className="owner-code pending" title={t('owners.codePendingHint')}>{t('owners.codePending')}</span>;
+  if (plain || !ownerId) return <span className="owner-code ltr">{code}</span>;
+  return (
+    <a className="owner-code ltr" href={`#/owners/${ownerId}`} title={t('owners.code')} onClick={(e) => e.stopPropagation()}>{code}</a>
+  );
+}
+
 /** Pet search-and-pick used by New visit, appointments and invoices. */
 export function PetPicker({ value, onChange, autoFocus }: { value: PetOption | null; onChange: (p: PetOption | null) => void; autoFocus?: boolean }) {
   const { t } = useApp();
@@ -227,7 +293,7 @@ export function PetPicker({ value, onChange, autoFocus }: { value: PetOption | n
         <PetAvatar species={value.species} size="sm" />
         <div className="main-col">
           <b><bdi>{value.name}</bdi></b>
-          <div className="sub"><Meta items={[value.owner_name, value.owner_phone]} /></div>
+          <div className="sub"><Meta items={[value.owner_name, value.owner_phone]} /> <OwnerCode code={value.owner_code} plain /></div>
         </div>
         <button type="button" className="btn ghost sm" onClick={() => onChange(null)}>{t('common.edit')}</button>
       </div>
@@ -246,7 +312,7 @@ export function PetPicker({ value, onChange, autoFocus }: { value: PetOption | n
               <PetAvatar species={p.species} size="sm" />
               <span className="main-col">
                 <b><bdi>{p.name}</bdi></b>
-                <span className="sub"><bdi>{p.owner_name}</bdi></span>
+                <span className="sub"><bdi>{p.owner_name}</bdi> <OwnerCode code={p.owner_code} plain /></span>
               </span>
               <span className="muted small ltr">{p.owner_phone}</span>
             </button>
@@ -275,4 +341,19 @@ export function imageToDataUrl(file: File | Blob, max = 360): Promise<string> {
     img.onerror = reject;
     img.src = url;
   });
+}
+
+/**
+ * The bottom of every printed document: the clinic's address (14 Nov 2026, Ahmed: in the footer, not the header) and, at
+ * the bottom left, a QR to the clinic's own page (name, who heads it, address, phone, Pay with InstaPay).
+ */
+export function SheetAddress({ address, qr = true }: { address: string | null | undefined; qr?: boolean }) {
+  const { t } = useApp();
+  if (!qr) return address ? <div className="foot addr-foot no-qr" dir="auto">{address}</div> : null;
+  return (
+    <div className="foot addr-foot" dir="auto">
+      {address}
+      <span className="sheet-qr" dir="ltr"><QrCode text={clinicPageUrl()} size={48} label={t('clinicPage.qrLabel')} /></span>
+    </div>
+  );
 }

@@ -2,15 +2,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp, useQuery, type Theme } from '../lib/app';
-import { quickSearch, type SearchHit } from '../db/repo';
+import { getUser, quickSearch, type SearchHit } from '../db/repo';
+import { userRoles } from '../db/types';
 import { signOutSync } from '../sync/engine';
 import { dropPushSubscription } from '../sync/notify';
 import { ChangePasswordDialog } from './Account';
+import { useInstall } from './InstallPrompt';
 import { NotificationBell } from './Notifications';
+import { PersonAvatar, ProfileCard, useStatus } from './Person';
 import { Icon, Menu, Meta, PetAvatar, useDismiss } from './ui';
 
 export function Topbar() {
-  const { t, canVisit } = useApp();
+  const { t, canVisit, canIntake } = useApp();
   const nav = useNavigate();
   return (
     <div className="topbar no-print">
@@ -21,10 +24,11 @@ export function Topbar() {
         className="new-menu"
         items={[
           canVisit && { label: t('visits.new'), icon: 'stethoscope', onClick: () => nav('/visits/new') },
-          canVisit && { label: t('intake.new'), icon: 'clipboard', onClick: () => nav('/intake/new') },
+          canIntake && { label: t('intake.new'), icon: 'clipboard', onClick: () => nav('/intake/new') },
           { label: t('appointments.new'), icon: 'calendar', onClick: () => nav('/appointments?new=1') },
           { label: t('owners.new'), icon: 'userPlus', onClick: () => nav('/owners/new') },
           { label: t('invoices.new'), icon: 'receipt', onClick: () => nav('/invoices/new') },
+          { label: t('blankReport.button'), icon: 'print', onClick: () => nav('/reports/blank') },
         ]}
       />
       <NotificationBell />
@@ -50,7 +54,8 @@ function GlobalSearch() {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest?.('input, textarea, select, .dialog');
+      if (document.querySelector('.overlay')) return; // a dialog is open
+      const typing = (e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable=true]');
       if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         input.current?.focus();
@@ -137,19 +142,22 @@ function AccountMenu() {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const [pwDialog, setPwDialog] = useState(false);
+  const [card, setCard] = useState(false);
+  const inst = useInstall();
+  const me = useQuery(() => (user ? getUser(user.id) : undefined), [user?.id]);
+  const status = useStatus(me);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, open, () => setOpen(false));
   if (!user) return null;
-  const words = user.name.replace(/^(Dr\.?|د\.?)\s+/i, '').split(/\s+/);
-  const initials = [words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => w.slice(0, 1).toUpperCase()).join(locale === 'ar' ? ' ' : '');
+  const roles = userRoles(user).map((r) => t(`roles.${r}`)).join(locale === 'ar' ? '، ' : ', ');
   const themes: [Theme, string, string][] = [['light', 'sun', 'app.themeLight'], ['dark', 'moon', 'app.themeDark'], ['system', 'monitor', 'app.themeSystem']];
   return (
     <div className="account menu-wrap" ref={ref}>
       <button type="button" className="account-btn" aria-label={`${t('nav.account')}: ${user.name}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="initials" aria-hidden="true">{initials}</span>
+        <PersonAvatar user={me ?? user} size="sm" status={status} />
         <span className="who hide-sm">
           <b><bdi>{user.name}</bdi></b>
-          <span>{t(`roles.${user.role}`)}</span>
+          <span>{roles}</span>
         </span>
         <Icon name="down" />
       </button>
@@ -158,7 +166,9 @@ function AccountMenu() {
           <div className="menu-head">
             <b><bdi>{user.name}</bdi></b>
             <span className="ltr">{user.email}</span>
+            <span className="roles">{roles}</span>
           </div>
+          <button type="button" className="my-card" onClick={() => { setOpen(false); setCard(true); }}><Icon name="idcard" /> {t('people.myCard')}{status && <span className={`who-status st-${status}`}>{t(`status.${status}`)}</span>}</button>
           <div className="menu-theme" role="group" aria-label={t('app.theme')}>
             <span>{t('app.theme')}</span>
             <div className="seg">
@@ -169,9 +179,11 @@ function AccountMenu() {
           </div>
           <button type="button" className="language" onClick={() => { setOpen(false); setLocale(locale === 'ar' ? 'en' : 'ar'); }}><Icon name="language" /> {t('app.language')}</button>
           <button type="button" onClick={() => { setOpen(false); setPwDialog(true); }}><Icon name="key" /> {t('password.change')}</button>
+          {inst.canPrompt && !inst.running && <button type="button" onClick={() => { setOpen(false); void inst.install(); }}><Icon name="download" /> {t('install.button')}</button>}
           <button type="button" className="logout" onClick={async () => { await dropPushSubscription(); signOutSync(); setUser(null); nav('/'); }}><Icon name="logout" /> {t('app.logout')}</button>
         </div>
       )}
+      {card && <ProfileCard userId={user.id} onClose={() => setCard(false)} />}
       {pwDialog && <ChangePasswordDialog onClose={() => setPwDialog(false)} />}
     </div>
   );
