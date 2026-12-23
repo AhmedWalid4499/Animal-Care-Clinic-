@@ -8,7 +8,7 @@ import type { RequestStatus } from '../db/types';
 import { platform } from '../lib/platform';
 import { isImage, requestItemLabel, useImages } from '../screens/Documents';
 import { mimeOf } from '../lib/mime';
-import { Badge, Confirm, Icon } from './ui';
+import { Badge, Confirm, Icon, rowProps } from './ui';
 
 const SHOWN = 6;
 
@@ -35,7 +35,7 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
   return (
     <div className="requests-tab">
       {canVisit && active && (
-        <div className="row" style={{ margin: '14px 0' }}>
+        <div className="row">
           <button className="btn primary new-xray-request" onClick={() => nav(`/pets/${petId}/xray-request`)}><Icon name="plus" /> {t('requests.newXray')}</button>
           <button className="btn new-lab-request" onClick={() => nav(`/pets/${petId}/lab-request`)}><Icon name="plus" /> {t('requests.newLab')}</button>
         </div>
@@ -45,15 +45,15 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
         {requests.map((r) => {
           const items = (r.items ?? '').split(',').filter(Boolean);
           return (
-            <li key={r.id} className={`link ${r.status === 'CANCELLED' ? 'greyed' : ''}`} onClick={() => nav(`/requests/${r.id}`)}>
-              <span className="req-kind" aria-hidden>{r.kind === 'XRAY' ? '🩻' : '🧪'}</span>
+            <li key={r.id} className={`link ${r.status === 'CANCELLED' ? 'greyed' : ''}`} {...rowProps(() => nav(`/requests/${r.id}`))}>
+              <span className="attn-ic"><Icon name={r.kind === 'XRAY' ? 'image' : 'flask'} /></span>
               <div className="main-col">
                 <b>{t(r.kind === 'XRAY' ? 'xray.title' : 'labReq.title')}</b>
-                <div className="sub">{fmt.date(r.requested_at)}{r.requested_by_name ? ` · ${r.requested_by_name}` : ''}</div>
+                <div className="sub">{fmt.date(r.requested_at)}{r.requested_by_name ? `, ${r.requested_by_name}` : ''}</div>
                 <div className="sub req-items">
-                  {items.slice(0, SHOWN).map((k) => requestItemLabel(t, r.kind, k)).join(' · ')}
-                  {items.length > SHOWN ? ` · +${items.length - SHOWN}` : ''}
-                  {r.other ? `${items.length ? ' · ' : ''}${r.other}` : ''}
+                  {items.slice(0, SHOWN).map((k) => requestItemLabel(t, r.kind, k)).join(', ')}
+                  {items.length > SHOWN ? `, +${items.length - SHOWN}` : ''}
+                  {r.other ? `${items.length ? ', ' : ''}${r.other}` : ''}
                 </div>
               </div>
               <Badge kind={r.status === 'DONE' ? 'ok' : r.status === 'CANCELLED' ? undefined : 'info'}>{t(`requests.status.${r.status}`)}</Badge>
@@ -70,7 +70,7 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
 
       <section className="section xray-images">
         <header>
-          <h2>🩻 {t('requests.xrayImages')} <span className="count">{xrays.length}</span></h2>
+          <h2><Icon name="image" /> {t('requests.xrayImages')} <span className="count">{xrays.length}</span></h2>
           <button className="btn sm upload-xray" onClick={() => void upload('XRAY')}><Icon name="file" /> {t('requests.uploadXray')}</button>
         </header>
         {xrays.length === 0 && <p className="empty">{t('requests.noXrays')}</p>}
@@ -78,7 +78,7 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
           {xrays.map((a) => (
             <figure key={a.id}>
               {isImage(a) && images[a.id] ? <img src={images[a.id]!} alt={a.file_name} /> : <div className="thumb-file"><Icon name="file" /></div>}
-              <figcaption>{fmt.date(a.created_at)} · <span dir="auto">{a.file_name}</span></figcaption>
+              <figcaption>{fmt.date(a.created_at)}, <span dir="auto">{a.file_name}</span></figcaption>
             </figure>
           ))}
         </div>
@@ -86,7 +86,7 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
 
       <section className="section lab-files">
         <header>
-          <h2>🧪 {t('requests.labFiles')} <span className="count">{labFiles.length}</span></h2>
+          <h2><Icon name="flask" /> {t('requests.labFiles')} <span className="count">{labFiles.length}</span></h2>
           <button className="btn sm upload-lab" onClick={() => void upload('LAB')}><Icon name="file" /> {t('requests.uploadLab')}</button>
         </header>
         {labFiles.length === 0 && <p className="empty">{t('requests.noLabFiles')}</p>}
@@ -94,7 +94,7 @@ export function RequestsTab({ petId, active }: { petId: string; active: boolean 
           {labFiles.map((a) => (
             <figure key={a.id}>
               {isImage(a) && images[a.id] ? <img src={images[a.id]!} alt={a.file_name} /> : <div className="thumb-file"><Icon name="file" /></div>}
-              <figcaption>{fmt.date(a.created_at)} · <span dir="auto">{a.file_name}</span></figcaption>
+              <figcaption>{fmt.date(a.created_at)}, <span dir="auto">{a.file_name}</span></figcaption>
             </figure>
           ))}
         </div>

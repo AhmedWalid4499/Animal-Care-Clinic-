@@ -6,7 +6,7 @@ import { useApp, useQuery } from '../lib/app';
 import { expensesBetween, monthAdd, saveExpense, supplierPaymentsBetween, voidExpense, type ExpenseRow } from '../db/repo';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, type ExpenseCategory, type PaymentMethod } from '../db/types';
 import { today } from '../lib/dates';
-import { Confirm, Dialog, Field, Icon } from '../components/ui';
+import { Confirm, Dialog, Field, Icon, rowProps } from '../components/ui';
 
 export function ExpensesReport({ Stepper }: { Stepper: (p: { label: string; onPrev: () => void; onNext: () => void; children: React.ReactNode }) => JSX.Element }) {
   const { t, fmt, locale } = useApp();
@@ -28,8 +28,8 @@ export function ExpensesReport({ Stepper }: { Stepper: (p: { label: string; onPr
       <Stepper label={label} onPrev={() => go(monthAdd(month, -1))} onNext={() => go(monthAdd(month, 1))}>
         <input type="month" value={month} onChange={(e) => e.target.value && go(e.target.value)} aria-label={t('reports.monthCol')} />
       </Stepper>
-      <div className="row" style={{ margin: '12px 0' }}>
-        <div className="tiles spacer" style={{ margin: 0 }}>
+      <div className="row">
+        <div className="tiles spacer">
           <div className="tile main"><span>{t('expenses.total')}</span><b className="num">{fmt.money(total)}</b><small>{t('expenses.count', { n: rows.length })}</small></div>
           {supplierTotal > 0 && <div className="tile"><span>{t('suppliers.paidThisMonth')}</span><b className="num">{fmt.money(supplierTotal)}</b><small>{t('suppliers.paidThisMonthHint')}</small></div>}
         </div>
@@ -46,10 +46,10 @@ export function ExpensesReport({ Stepper }: { Stepper: (p: { label: string; onPr
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={5} className="muted">{t('expenses.none')}</td></tr>}
                 {rows.map((r) => (
-                  <tr key={r.id} className="link" onClick={() => setEdit(r)}>
+                  <tr key={r.id} className="link" {...rowProps(() => setEdit(r))}>
                     <td>{fmt.date(r.spent_at)}</td>
                     <td>{t(`expenses.cat.${r.category}`)}</td>
-                    <td>{r.payee ?? '—'}{r.note ? <span className="muted small"> · {r.note}</span> : null}</td>
+                    <td>{r.payee ?? '—'}{r.note ? <span className="muted small"> {r.note}</span> : null}</td>
                     <td>{t(`method.${r.method}`)}</td>
                     <td className="r num"><b>{fmt.money(r.amount)}</b></td>
                   </tr>
@@ -74,11 +74,11 @@ export function ExpensesReport({ Stepper }: { Stepper: (p: { label: string; onPr
           </table>
           {supplierPaid.length > 0 && (
             <>
-              <header style={{ marginTop: 18 }}><h2>{t('suppliers.paidThisMonth')}</h2><span className="count">{supplierPaid.length}</span></header>
+              <header><h2>{t('suppliers.paidThisMonth')}</h2><span className="count">{supplierPaid.length}</span></header>
               <table className="t">
                 <tbody>
                   {supplierPaid.map((p) => (
-                    <tr key={p.id} className="link" onClick={() => nav(`/stock/suppliers/${p.supplier_id}`)}>
+                    <tr key={p.id} className="link" {...rowProps(() => nav(`/stock/suppliers/${p.supplier_id}`))}>
                       <td>{fmt.date(p.paid_at)}</td><td>{p.supplier_name}</td><td className="r num"><b>{fmt.money(p.amount)}</b></td>
                     </tr>
                   ))}
@@ -112,7 +112,7 @@ function ExpenseDialog({ item, onClose }: { item: Partial<ExpenseRow>; onClose: 
       title={item.id ? t('expenses.edit') : t('expenses.add')}
       onClose={onClose}
       footer={<>
-        {item.id && <button className="btn danger" style={{ marginInlineEnd: 'auto' }} onClick={() => setConfirmVoid(true)}>{t('expenses.void')}</button>}
+        {item.id && <button className="btn danger" onClick={() => setConfirmVoid(true)}>{t('expenses.void')}</button>}
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={!valid} onClick={save}>{t('common.save')}</button>
       </>}

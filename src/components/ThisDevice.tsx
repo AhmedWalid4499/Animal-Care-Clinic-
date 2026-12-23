@@ -33,7 +33,7 @@ export function ThisDeviceSection() {
   return (
     <div className="form-section this-device">
       <h2>{t('device.title')}</h2>
-      <div className="facts" style={{ marginTop: 6 }}>
+      <div className="facts">
         <div><span>{t('device.kind')}</span><b>{t(`device.kind_${deviceKind}`)}</b></div>
         <div>
           <span>{t('device.mode')}</span>
@@ -43,7 +43,7 @@ export function ThisDeviceSection() {
           <span>{t('device.storage')}</span>
           <b className={store.persisted === false ? 'warn-text' : ''}>
             {store.persisted === null ? '—' : store.persisted ? t('device.storageKept') : t('device.storageMayClear')}
-            {store.usage !== null && store.quota ? ` · ${t('device.storageUse', { used: mb(store.usage), of: mb(store.quota) })}` : ''}
+            {store.usage !== null && store.quota ? `, ${t('device.storageUse', { used: mb(store.usage), of: mb(store.quota) })}` : ''}
           </b>
         </div>
         <div><span>{t('updates.current')}</span><b><code className="ltr">{__BUILD_ID__}</code></b></div>

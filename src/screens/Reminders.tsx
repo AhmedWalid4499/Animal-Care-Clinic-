@@ -7,7 +7,7 @@ import { useApp, useQuery } from '../lib/app';
 import { appointmentsBetween, dueVaccinations, getSettings, markAppointmentReminded, markRecalled, markVaccinationReminded, recallList } from '../db/repo';
 import { apptPet, apptWaText } from './Appointments';
 import { addDays, daysBetween, localDateOf, startOfDayIso, today } from '../lib/dates';
-import { Badge, WaButton, speciesEmoji } from '../components/ui';
+import { Badge, Meta, PetAvatar, rowProps, WaButton } from '../components/ui';
 import { PageHead } from '../components/Layout';
 
 /** How many reminders are still to send (dashboard button). */
@@ -22,13 +22,13 @@ export function Reminders() {
   const [sp, setSp] = useSearchParams();
   const tab = sp.get('tab') === 'recall' ? 'recall' : 'week';
   return (
-    <>
-      <div className="tabs no-print reminder-tabs">
-        <button className={tab === 'week' ? 'on' : ''} onClick={() => setSp({}, { replace: true })}>{t('reminders.title')}</button>
-        <button className={tab === 'recall' ? 'on' : ''} onClick={() => setSp({ tab: 'recall' }, { replace: true })}>{t('recall.title')}</button>
+    <div className="page">
+      <div className="section-tabs tabs-row no-print reminder-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setSp({}, { replace: true })}>{t('reminders.title')}</button>
+        <button role="tab" aria-selected={tab === 'recall'} className={tab === 'recall' ? 'on' : ''} onClick={() => setSp({ tab: 'recall' }, { replace: true })}>{t('recall.title')}</button>
       </div>
       {tab === 'week' ? <ThisWeek /> : <Recall />}
-    </>
+    </div>
   );
 }
 
@@ -45,7 +45,7 @@ function ThisWeek() {
   const done = appts.filter((a) => a.reminder_sent_at).length + due.filter((v) => v.reminder_sent_at).length;
 
   return (
-    <div className="page reminders">
+    <div className="stack reminders">
       <PageHead title={t('reminders.title')} sub={total ? t('reminders.progress', { done, total }) : t('reminders.nothing')} />
 
       <section className="section">
@@ -56,13 +56,13 @@ function ThisWeek() {
         <ul className="list">
           {appts.length === 0 && <li className="empty">{t('reminders.noAppts')}</li>}
           {appts.map((a) => (
-            <li key={a.id} className={`link ${a.reminder_sent_at ? 'done' : ''}`} onClick={() => nav(`/appointments?view=day&date=${tomorrow}&open=${a.id}`)}>
+            <li key={a.id} className={`link ${a.reminder_sent_at ? 'done' : ''}`} {...rowProps(() => nav(`/appointments?view=day&date=${tomorrow}&open=${a.id}`))}>
               <span className="time">{fmt.time(a.scheduled_at)}</span>
+              <PetAvatar species={a.species} size="sm" />
               <div className="main-col">
-                <b>{speciesEmoji[a.species]} {apptPet(a, t)}</b>
+                <b><bdi>{apptPet(a, t)}</bdi></b>
                 <div className="sub">
-                  {a.owner_name} · {t(`visitType.${a.type}`)}
-                  {a.reminder_sent_at && <> · ✓ {t('common.reminded', { when: fmt.date(a.reminder_sent_at) })}</>}
+                  <Meta items={[a.owner_name, t(`visitType.${a.type}`), a.reminder_sent_at && t('common.reminded', { when: fmt.date(a.reminder_sent_at) })]} />
                 </div>
               </div>
               <WaButton
@@ -77,7 +77,7 @@ function ThisWeek() {
         </ul>
       </section>
 
-      <section className="section" style={{ marginTop: 22 }}>
+      <section className="section">
         <header>
           <h2>{t('reminders.vaccinations')}</h2>
           <span className="count">{due.length}</span>
@@ -87,12 +87,12 @@ function ThisWeek() {
           {due.map((v) => {
             const n = daysBetween(d, v.next_due_at);
             return (
-              <li key={v.vaccination_id} className={`link ${v.reminder_sent_at ? 'done' : ''}`} onClick={() => nav(`/pets/${v.pet_id}?tab=vaccinations`)}>
+              <li key={v.vaccination_id} className={`link ${v.reminder_sent_at ? 'done' : ''}`} {...rowProps(() => nav(`/pets/${v.pet_id}?tab=vaccinations`))}>
+                <PetAvatar species={v.species} size="sm" />
                 <div className="main-col">
-                  <b>{speciesEmoji[v.species]} {v.pet_name} · {v.vaccine}</b>
+                  <b><Meta items={[v.pet_name, v.vaccine]} /></b>
                   <div className="sub">
-                    {v.owner_name} · {fmt.date(v.next_due_at)}
-                    {v.reminder_sent_at && <> · ✓ {t('common.reminded', { when: fmt.date(v.reminder_sent_at) })}</>}
+                    <Meta items={[v.owner_name, fmt.date(v.next_due_at), v.reminder_sent_at && t('common.reminded', { when: fmt.date(v.reminder_sent_at) })]} />
                   </div>
                 </div>
                 <Badge kind={n < 0 ? 'bad' : n === 0 ? 'warn' : 'info'}>
@@ -131,9 +131,9 @@ function Recall() {
   const ordered = [...rows.filter((r) => !recent(r.recall_sent_at)), ...rows.filter((r) => recent(r.recall_sent_at))];
   const done = rows.length - rows.filter((r) => !recent(r.recall_sent_at)).length;
   return (
-    <div className="page reminders recall">
+    <div className="stack reminders recall">
       <PageHead title={t('recall.title')} sub={rows.length ? t('reminders.progress', { done, total: rows.length }) : t('recall.none')} />
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="row">
         <span className="muted small">{t('recall.lastVisit')}</span>
         <div className="seg" role="group" aria-label={t('recall.lastVisit')}>
           {RECALL_MONTHS.map((m) => (
@@ -142,17 +142,17 @@ function Recall() {
         </div>
       </div>
       <p className="muted small">{t('recall.hint')}</p>
-      <ul className="list">
+      <div className="panel"><ul className="list">
         {ordered.length === 0 && <li className="empty">{t('recall.none')}</li>}
         {ordered.slice(0, shown).map((r) => {
           const ago = Math.max(1, Math.round(daysBetween(localDateOf(r.last_visit), today()) / 30.4));
           return (
-            <li key={r.pet_id} className={`link ${recent(r.recall_sent_at) ? 'done' : ''}`} onClick={() => nav(`/pets/${r.pet_id}`)}>
+            <li key={r.pet_id} className={`link ${recent(r.recall_sent_at) ? 'done' : ''}`} {...rowProps(() => nav(`/pets/${r.pet_id}`))}>
+              <PetAvatar species={r.species} size="sm" />
               <div className="main-col">
-                <b>{speciesEmoji[r.species]} {r.pet_name}</b>
+                <b><bdi>{r.pet_name}</bdi></b>
                 <div className="sub">
-                  {r.owner_name} · {t('recall.seen', { date: fmt.date(r.last_visit) })}
-                  {r.recall_sent_at && <> · ✓ {t('common.reminded', { when: fmt.date(r.recall_sent_at) })}</>}
+                  <Meta items={[r.owner_name, t('recall.seen', { date: fmt.date(r.last_visit) }), r.recall_sent_at && t('common.reminded', { when: fmt.date(r.recall_sent_at) })]} />
                 </div>
               </div>
               <Badge kind={ago >= 18 ? 'bad' : 'warn'}>{t('recall.monthsAgo', { n: ago })}</Badge>
@@ -166,7 +166,7 @@ function Recall() {
             </li>
           );
         })}
-      </ul>
+      </ul></div>
       {ordered.length > shown && (
         <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
           <button className="btn" onClick={() => setShown(shown + PAGE)}>{t('recall.more', { n: ordered.length - shown })}</button>

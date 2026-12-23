@@ -54,7 +54,7 @@ export function OwnerPageSection({ owner }: { owner: Owner }) {
         <div className="owner-page-body">
           <QrCode text={url} label={t('portal.title')} />
           <div className="owner-page-side">
-            <p className="muted small" style={{ marginTop: 0 }}>{t('portal.intro')}</p>
+            <p className="muted small">{t('portal.intro')}</p>
             <a className="owner-page-link ltr" href={url} onClick={(e) => { e.preventDefault(); platform.openExternal(url); }}>{url}</a>
             <p className="faint small">{t('portal.syncNote')}</p>
             <div className="row">
@@ -64,7 +64,7 @@ export function OwnerPageSection({ owner }: { owner: Owner }) {
               <button className="btn sm ghost" onClick={() => platform.openExternal(url)}><Icon name="eye" /> {t('portal.open')}</button>
             </div>
             {isAdmin && (
-              <div className="row" style={{ marginTop: 8 }}>
+              <div className="row">
                 <button className="btn sm ghost replace-owner-page" onClick={() => setConfirm('replace')}>{t('portal.replace')}</button>
                 <button className="btn sm ghost" onClick={() => setConfirm('disable')}>{t('portal.disable')}</button>
               </div>
@@ -98,7 +98,7 @@ export function OwnerCardPrint() {
   const clinic = locale === 'ar' ? s.name_ar : s.name_en;
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <button className="btn primary" disabled={!url} onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
         <SavePdfButton owner={owner.full_name} doc={t('portal.title')} disabled={!url} />
@@ -121,7 +121,7 @@ export function OwnerCardPrint() {
                 <div>
                   <h2>{t('portal.cardTitle', { clinic })}</h2>
                   <p><b>{owner.full_name}</b></p>
-                  {pets.filter((p) => p.status === 'ACTIVE').length > 0 && <p>🐾 {pets.filter((p) => p.status === 'ACTIVE').map((p) => p.name).join(' · ')}</p>}
+                  {pets.filter((p) => p.status === 'ACTIVE').length > 0 && <p><Icon name="paw" /> {pets.filter((p) => p.status === 'ACTIVE').map((p) => p.name).join(', ')}</p>}
                   <p>{t('portal.cardScan')}</p>
                 </div>
               </div>

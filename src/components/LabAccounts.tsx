@@ -7,7 +7,7 @@ import { useApp, useQuery } from '../lib/app';
 import { getSettings, listLabUsers, resetPassword, saveLabUser } from '../db/repo';
 import { platform } from '../lib/platform';
 import type { User } from '../db/types';
-import { Dialog, Field, Icon } from './ui';
+import { Dialog, Field, Icon, rowProps, Section } from './ui';
 import { InviteDialog } from './Account';
 import { publicBase } from '../lib/site';
 
@@ -23,27 +23,28 @@ export function LabAccountsTab() {
   const message = (p: { name: string; email: string; lab_name?: string | null }, password: string) =>
     t('labAccounts.inviteText', { name: p.name, lab: p.lab_name || '—', clinic, link: link ?? '—', email: p.email, password });
   return (
-    <>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('labAccounts.hint')}</p>
+    <Section
+      title={t('labAccounts.tab')}
+      icon="flask"
+      actions={<button className="btn primary" onClick={() => setEdit({ name: '', email: '', lab_name: '', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('labAccounts.add')}</button>}
+    >
+      <p className="muted small">{t('labAccounts.hint')}</p>
       {link ? (
-        <p className="note" style={{ marginTop: 0 }}>
-          🧪 {t('labAccounts.linkIs')} <a href={link} onClick={(e) => { e.preventDefault(); platform.openExternal(link); }} className="ltr">{link}</a>
+        <p className="note">
+          <Icon name="flask" /> {t('labAccounts.linkIs')} <a href={link} onClick={(e) => { e.preventDefault(); platform.openExternal(link); }} className="ltr">{link}</a>
         </p>
       ) : (
-        <p className="note warn" style={{ marginTop: 0 }}>{t('labAccounts.notLinked')}</p>
+        <p className="note warn">{t('labAccounts.notLinked')}</p>
       )}
-      <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name: '', email: '', lab_name: '', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('labAccounts.add')}</button>
-      </div>
       <div className="tablewrap">
         <table className="t">
           <thead><tr><th>{t('labAccounts.name')}</th><th>{t('labAccounts.labName')}</th><th>{t('settings.email')}</th><th>{t('common.status')}</th><th className="hide-sm">{t('labAccounts.since')}</th></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={5} className="empty">{t('labAccounts.none')}</td></tr>}
             {rows.map((u) => (
-              <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} onClick={() => setEdit(u)}>
+              <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(u))}>
                 <td><b>{u.name}</b></td><td>{u.lab_name || '—'}</td><td className="ltr">{u.email}</td>
-                <td>{u.is_active ? t('common.active') : t('common.inactive')}{u.is_active && u.must_change_password ? <span className="muted small"> · {t('labAccounts.notSignedInYet')}</span> : null}</td>
+                <td>{u.is_active ? t('common.active') : t('common.inactive')}{u.is_active && u.must_change_password ? <span className="muted small"> {t('labAccounts.notSignedInYet')}</span> : null}</td>
                 <td className="hide-sm">{fmt.date((u as User & { created_at?: string }).created_at)}</td>
               </tr>
             ))}
@@ -60,7 +61,7 @@ export function LabAccountsTab() {
       {invite && (
         <InviteDialog person={{ ...invite.person, role: 'LAB', roles: null }} password={invite.password} message={message(invite.person, invite.password)} onClose={() => setInvite(null)} />
       )}
-    </>
+    </Section>
   );
 }
 
@@ -116,7 +117,7 @@ function LabAccountDialog({ item, onClose, onInvite }: {
         </Field>
       </div>
       {item.id && (
-        <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> {t('labAccounts.active')}</label>
+        <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> {t('labAccounts.active')}</label>
       )}
       {!item.id && <p className="faint small">{t('labAccounts.tempHint')}</p>}
     </Dialog>

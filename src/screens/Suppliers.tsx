@@ -11,7 +11,7 @@ import {
 } from '../db/repo';
 import { PAYMENT_METHODS, type PaymentMethod, type Supplier } from '../db/types';
 import { today } from '../lib/dates';
-import { Badge, Confirm, Dialog, Field, Icon, WaButton } from '../components/ui';
+import { Badge, Confirm, Dialog, Field, Icon, rowProps, WaButton } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { StockTabs } from '../components/Sections';
 
@@ -33,7 +33,7 @@ export function SuppliersPage() {
         <button className="btn primary" disabled={!rows.some((r) => r.is_active)} onClick={() => setBuy(true)}><Icon name="box" /> {t('suppliers.newPurchase')}</button>
       </PageHead>
       {rows.length > 0 && (
-        <div className="tiles" style={{ marginBottom: 14 }}>
+        <div className="tiles">
           <div className="tile main"><span>{t('suppliers.totalOwed')}</span><b className="num">{fmt.money(owed)}</b></div>
         </div>
       )}
@@ -43,8 +43,8 @@ export function SuppliersPage() {
             <thead><tr><th>{t('suppliers.name')}</th><th>{t('suppliers.lastPurchase')}</th><th className="r">{t('suppliers.bought')}</th><th className="r">{t('suppliers.paid')}</th><th className="r">{t('suppliers.owed')}</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className={`link ${r.is_active ? '' : 'greyed'}`} onClick={() => nav(`/stock/suppliers/${r.id}`)}>
-                  <td><b>{r.name}</b>{r.phone ? <span className="ltr muted small"> · {r.phone}</span> : null}</td>
+                <tr key={r.id} className={`link ${r.is_active ? '' : 'greyed'}`} {...rowProps(() => nav(`/stock/suppliers/${r.id}`))}>
+                  <td><b>{r.name}</b>{r.phone ? <span className="ltr muted small"> {r.phone}</span> : null}</td>
                   <td className="muted">{r.last_purchase ? fmt.date(r.last_purchase) : '—'}</td>
                   <td className="r num">{fmt.money(r.bought)}</td>
                   <td className="r num">{fmt.money(r.paid)}</td>
@@ -91,7 +91,7 @@ export function SupplierDetail() {
       </PageHead>
       {!supplier.is_active && <p className="note">{t('suppliers.inactive')}</p>}
       {supplier.notes && <p className="note">{supplier.notes}</p>}
-      <div className="tiles" style={{ marginBottom: 14 }}>
+      <div className="tiles">
         <div className="tile"><span>{t('suppliers.bought')}</span><b className="num">{fmt.money(balance?.bought ?? 0)}</b></div>
         <div className="tile"><span>{t('suppliers.paid')}</span><b className="num">{fmt.money(balance?.paid ?? 0)}</b></div>
         <div className="tile main"><span>{t('suppliers.owed')}</span><b className="num"><OwedCell owed={balance?.owed ?? 0} /></b></div>
@@ -105,9 +105,9 @@ export function SupplierDetail() {
               <tbody>
                 {purchases.length === 0 && <tr><td colSpan={4} className="muted">{t('suppliers.noPurchases')}</td></tr>}
                 {purchases.map((p: PurchaseRow) => (
-                  <tr key={p.id} className={`link ${p.status === 'VOID' ? 'greyed' : ''}`} onClick={() => setBuy(p.id)}>
+                  <tr key={p.id} className={`link ${p.status === 'VOID' ? 'greyed' : ''}`} {...rowProps(() => setBuy(p.id))}>
                     <td>{fmt.date(p.purchased_at)}</td>
-                    <td><span className="ltr">{p.reference ?? '—'}</span> <span className="muted small">· {p.lines}</span>{p.status === 'VOID' && <> <Badge kind="bad">{t('suppliers.voided')}</Badge></>}</td>
+                    <td><span className="ltr">{p.reference ?? '—'}</span> <span className="muted small">{p.lines}</span>{p.status === 'VOID' && <> <Badge kind="bad">{t('suppliers.voided')}</Badge></>}</td>
                     <td className="r num"><b>{fmt.money(p.total)}</b></td>
                     <td className="r num muted">{p.paid ? fmt.money(p.paid) : '—'}</td>
                   </tr>
@@ -124,7 +124,7 @@ export function SupplierDetail() {
               {payments.map((p) => (
                 <tr key={p.id} className={p.status === 'VOID' ? 'greyed' : ''}>
                   <td>{fmt.date(p.paid_at)}</td>
-                  <td>{t(`method.${p.method}`)}{p.purchase_ref ? <span className="muted small ltr"> · {p.purchase_ref}</span> : null}{p.note ? <span className="muted small"> · {p.note}</span> : null}{p.status === 'VOID' && <> <Badge kind="bad">{t('suppliers.voided')}</Badge></>}</td>
+                  <td>{t(`method.${p.method}`)}{p.purchase_ref ? <span className="muted small ltr"> {p.purchase_ref}</span> : null}{p.note ? <span className="muted small"> {p.note}</span> : null}{p.status === 'VOID' && <> <Badge kind="bad">{t('suppliers.voided')}</Badge></>}</td>
                   <td className="r num"><b>{fmt.money(p.amount)}</b></td>
                   <td className="r">{p.status === 'ACTIVE' && <button type="button" className="btn sm ghost" onClick={() => setVoidPay(p.id)}>{t('suppliers.void')}</button>}</td>
                 </tr>
@@ -220,8 +220,8 @@ function PurchaseDialog({ supplierId, purchaseId, onClose }: { supplierId?: stri
       onClose={onClose}
       wide
       footer={<>
-        {purchaseId && !isVoid && <button className="btn danger" style={{ marginInlineEnd: 'auto' }} onClick={() => setConfirmVoid(true)}>{t('suppliers.voidPurchase')}</button>}
-        <b className="buy-total num" style={{ marginInlineEnd: 'auto' }}>{t('suppliers.total')}: {fmt.money(total)}</b>
+        {purchaseId && !isVoid && <button className="btn danger" onClick={() => setConfirmVoid(true)}>{t('suppliers.voidPurchase')}</button>}
+        <b className="buy-total num">{t('suppliers.total')}: {fmt.money(total)}</b>
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         {!isVoid && <button className="btn primary" disabled={!f.supplier_id || !f.purchased_at} onClick={save}>{t('common.save')}</button>}
       </>}
@@ -236,16 +236,16 @@ function PurchaseDialog({ supplierId, purchaseId, onClose }: { supplierId?: stri
           <Field label={t('common.date')}><input type="date" value={f.purchased_at} onChange={(e) => setF({ ...f, purchased_at: e.target.value })} /></Field>
           <Field label={t('suppliers.reference')} optional><input type="text" className="ltr" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
         </div>
-        <p className="muted small" style={{ margin: '10px 0 0' }}>{t('suppliers.stockNote')}</p>
+        <p className="muted small">{t('suppliers.stockNote')}</p>
         {f.lines.map((l, i) => (
           <div className="repeat buy-line" key={i}>
             <Field label={t('suppliers.item')} group>
               <select value={l.price_item_id} onChange={(e) => setLine(i, { price_item_id: e.target.value })} aria-label={t('suppliers.item')}>
                 <option value="">{t('suppliers.freeText')}</option>
-                {items.map((it) => <option key={it.id} value={it.id}>{locale === 'ar' ? it.name_ar : it.name_en}{it.track_stock ? ' 📦' : ''}</option>)}
+                {items.map((it) => <option key={it.id} value={it.id}>{locale === 'ar' ? it.name_ar : it.name_en}{it.track_stock ? ` (${t('suppliers.counted')})` : ''}</option>)}
               </select>
               {!l.price_item_id && (
-                <input type="text" style={{ marginTop: 4 }} value={l.description} placeholder={t('suppliers.description')} aria-label={t('suppliers.description')} onChange={(e) => setLine(i, { description: e.target.value })} />
+                <input type="text" value={l.description} placeholder={t('suppliers.description')} aria-label={t('suppliers.description')} onChange={(e) => setLine(i, { description: e.target.value })} />
               )}
             </Field>
             <Field label={t('suppliers.qty')}><input type="number" min="0" step="any" inputMode="decimal" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></Field>
@@ -256,8 +256,8 @@ function PurchaseDialog({ supplierId, purchaseId, onClose }: { supplierId?: stri
             <button type="button" className="btn ghost sm" aria-label={t('common.remove')} disabled={f.lines.length < 2} onClick={() => setF({ ...f, lines: f.lines.filter((_, j) => j !== i) })}><Icon name="x" /></button>
           </div>
         ))}
-        <button type="button" className="btn sm" style={{ marginTop: 8 }} onClick={() => setF({ ...f, lines: [...f.lines, emptyLine()] })}><Icon name="plus" /> {t('suppliers.addLine')}</button>
-        <div className="grid g3" style={{ marginTop: 12 }}>
+        <button type="button" className="btn sm" onClick={() => setF({ ...f, lines: [...f.lines, emptyLine()] })}><Icon name="plus" /> {t('suppliers.addLine')}</button>
+        <div className="grid g3">
           {!purchaseId && (
             <>
               <Field label={t('suppliers.paidNow')} hint={t('suppliers.paidNowHint')} optional>
@@ -313,7 +313,7 @@ function PaymentDialog({ supplierId, onClose }: { supplierId: string; onClose: (
             setF({ ...f, purchase_id: e.target.value, ...(p ? { amount: String((p.total - p.paid) / 100) } : {}) });
           }}>
             <option value="">{t('suppliers.anyPurchase')}</option>
-            {purchases.map((p) => <option key={p.id} value={p.id}>{fmt.date(p.purchased_at)}{p.reference ? ` · ${p.reference}` : ''} · {fmt.money(p.total - p.paid)}</option>)}
+            {purchases.map((p) => <option key={p.id} value={p.id}>{fmt.date(p.purchased_at)}{p.reference ? `, ${p.reference}` : ''}, {fmt.money(p.total - p.paid)}</option>)}
           </select>
         </Field>
         <Field label={t('common.notes')} className="span2" optional><input type="text" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>

@@ -26,14 +26,14 @@ export function OnlineBookingSection() {
     }
   };
   return (
-    <div className="form-section" style={{ maxWidth: 720, marginTop: 28 }}>
-      <h2>{t('booking.title')}</h2>
-      <p className="faint small" style={{ marginTop: 0 }}>{t('booking.hint')}</p>
+    <div className="form-section">
+      <h2><Icon name="globe" /> {t('booking.title')}</h2>
+      <p className="faint small">{t('booking.hint')}</p>
       {!base ? (
         <div className="note warn">{t('booking.needsServer')}</div>
       ) : (
         <>
-          <label className="row" style={{ gap: 8, marginBottom: 12 }}>
+          <label className="row">
             <input
               type="checkbox"
               checked={on}
@@ -41,13 +41,12 @@ export function OnlineBookingSection() {
                 saveSettings({ online_booking: e.target.checked ? 1 : 0 });
                 toast(e.target.checked ? t('booking.turnedOn') : t('booking.turnedOff'));
               }}
-              style={{ width: 'auto' }}
             />
             <b>{t('booking.enable')}</b>
           </label>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', opacity: on ? 1 : 0.5 }}>
             <input type="text" readOnly value={link!} className="ltr" onFocus={(e) => e.target.select()} style={{ flex: '1 1 260px' }} aria-label={t('booking.link')} />
-            <button type="button" className="btn" onClick={copy}>{copied ? '✓' : <Icon name="clipboard" />} {t('booking.copy')}</button>
+            <button type="button" className="btn" onClick={copy}><Icon name={copied ? 'check' : 'clipboard'} /> {t('booking.copy')}</button>
             <button type="button" className="btn wa" onClick={() => void platform.openExternal(`https://wa.me/?text=${encodeURIComponent(t('booking.shareText', { clinic, link: link! }))}`)}>
               <Icon name="chat" /> {t('booking.share')}
             </button>

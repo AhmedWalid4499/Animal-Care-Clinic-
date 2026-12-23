@@ -5,7 +5,7 @@ import { useApp, useQuery } from '../lib/app';
 import { petChartMarks, saveChartMark } from '../db/repo';
 import type { ChartKind, ChartMark } from '../db/types';
 import { splitConditions } from '../lib/dental';
-import { Badge } from './ui';
+import { Badge, rowProps } from './ui';
 
 export interface Look { conditions: string[]; severity: number | null; shade: string | null; notes: string | null }
 export interface PartInfo {
@@ -85,7 +85,7 @@ export function HoverCard({ x, y, width, info, look, labelOf, sevLabel, hint }: 
         <dl>{info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       )}
       {info.about && <p className="small muted">{info.about}</p>}
-      <div className="row" style={{ gap: 4 }}>
+      <div className="row">
         {look.conditions.length ? look.conditions.map((c) => <Badge key={c} kind="warn">{labelOf(c)}</Badge>) : <Badge kind="ok">{t('charts.normal')}</Badge>}
         {look.severity ? <Badge>{sevLabel(look.severity)}</Badge> : null}
       </div>
@@ -133,7 +133,7 @@ export function Inspector({ state, info, options, exclusive = [], normalKey, sha
       {info.facts && info.facts.length > 0 && (
         <dl className="facts-dl">{info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       )}
-      {info.about && <p className="small muted" style={{ marginTop: 0 }}>{info.about}</p>}
+      {info.about && <p className="small muted">{info.about}</p>}
 
       {!notesOnly && (
         <div className="insp-sec">
@@ -185,7 +185,7 @@ export function Inspector({ state, info, options, exclusive = [], normalKey, sha
           <p className="small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{draft.notes || '—'}</p>
         )}
       </div>
-      <p className="faint small" style={{ margin: '8px 0' }}>
+      <p className="faint small">
         {mark ? t('charts.lastBy', { name: mark.updated_by_name ?? '—', when: fmt.dateTime(mark.updated_at) }) : t('charts.never')}
       </p>
       {canEdit ? (
@@ -221,10 +221,10 @@ export function FindingsList({ state, nameOf, labelOf, empty }: {
             if (!name) return null;
             const conds = splitConditions(m.conditions);
             return (
-              <li key={m.id} className={`link ${state.selected === m.part ? 'sel' : ''}`} onClick={() => state.select(m.part)}>
+              <li key={m.id} className={`link ${state.selected === m.part ? 'sel' : ''}`} {...rowProps(() => state.select(m.part))}>
                 <div className="main-col">
                   <b>{name}</b>
-                  <div className="row" style={{ gap: 4, marginTop: 2 }}>
+                  <div className="row">
                     {conds.map((c) => <Badge key={c} kind="warn">{labelOf(m.part, c)}</Badge>)}
                     {m.severity ? <Badge>{t(`charts.sev${m.severity}`)}</Badge> : null}
                     {m.shade && <Badge>{t('charts.lookChanged')}</Badge>}

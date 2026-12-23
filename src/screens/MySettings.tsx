@@ -35,7 +35,7 @@ export function MySettings() {
       <div className="form-section my-account">
         <h2>{t('account.me')}</h2>
         <p>
-          <b>{user.name}</b> <span className="muted">· {userRoles(user).map((r) => t(`roles.${r}`)).join(' · ')} · <span className="ltr">{user.email}</span></span>
+          <b>{user.name}</b> <span className="muted">{userRoles(user).map((r) => t(`roles.${r}`)).join(', ')}, <span className="ltr">{user.email}</span></span>
         </p>
         <div className="grid g2">
           <label className="field">

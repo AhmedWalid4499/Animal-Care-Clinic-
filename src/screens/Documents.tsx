@@ -31,7 +31,7 @@ function PrintPage({ children, actions, onPrint, pdf }: { children: ReactNode; a
   const nav = useNavigate();
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <span className="spacer" />
         {actions}
@@ -73,8 +73,8 @@ function Who({ pet, at, weight }: { pet: PetRow; at?: string; weight?: number | 
       <span>{t('docs.owner')}: <b>{pet.owner_name}</b></span>
       {shownCode(pet.owner_code) && <span>{t('owners.code')}: <b className="ltr">{pet.owner_code}</b></span>}
       <span>{t('owners.phone')}: <b className="ltr">{pet.owner_phone}</b></span>
-      <span>{t('docs.pet')}: <b>{pet.name}</b> ({t(`species.${pet.species}`)}{pet.breed ? ` · ${pet.breed}` : ''})</span>
-      <span>{t('pets.sex')}: <b>{t(`sex.${pet.sex}`)}{pet.is_neutered ? ` · ${t('pets.neutered')}` : ''}</b></span>
+      <span>{t('docs.pet')}: <b>{pet.name}</b> ({t(`species.${pet.species}`)}{pet.breed ? `, ${pet.breed}` : ''})</span>
+      <span>{t('pets.sex')}: <b>{t(`sex.${pet.sex}`)}{pet.is_neutered ? `, ${t('pets.neutered')}` : ''}</b></span>
       <span>{t('pets.age')}: <b>{age ? t('pets.ageValue', { y: age.years, m: age.months }) : '—'}</b></span>
       {weight != null && <span>{t('visits.weight')}: <b className="ltr">{fmt.num(weight, 2)} {t('common.kg')}</b></span>}
       {pet.microchip_no && <span>{t('pets.microchip')}: <b className="ltr">{pet.microchip_no}</b></span>}
@@ -220,16 +220,16 @@ export function CaseReport() {
         <h3>{t('docs.patientSection')}</h3>
         <table className="kv-table">
           <tbody>
-            <tr><td>{t('pets.name')}</td><td><b>{pet.name}</b></td><td>{t('pets.species')}</td><td>{t(`species.${pet.species}`)}{pet.breed ? ` · ${pet.breed}` : ''}</td></tr>
+            <tr><td>{t('pets.name')}</td><td><b>{pet.name}</b></td><td>{t('pets.species')}</td><td>{t(`species.${pet.species}`)}{pet.breed ? `, ${pet.breed}` : ''}</td></tr>
             <tr>
-              <td>{t('pets.sex')}</td><td>{t(`sex.${pet.sex}`)}{pet.is_neutered ? ` · ${t('pets.neutered')}` : ''}</td>
+              <td>{t('pets.sex')}</td><td>{t(`sex.${pet.sex}`)}{pet.is_neutered ? `, ${t('pets.neutered')}` : ''}</td>
               <td>{t('pets.dob')}</td>
               <td>{fmt.date(pet.date_of_birth)}{pet.date_of_birth ? (() => { const a = ageParts(pet.date_of_birth); return ` (${t('pets.ageValue', { y: a.years, m: a.months })})`; })() : ''}</td>
             </tr>
             <tr><td>{t('pets.color')}</td><td>{pet.color || '—'}</td><td>{t('pets.microchip')}</td><td className="ltr">{pet.microchip_no || '—'}</td></tr>
-            <tr><td>{t('pets.lastWeight')}</td><td>{weight ? `${fmt.num(weight.weight_kg, 2)} ${t('common.kg')} · ${fmt.date(weight.visited_at)}` : '—'}</td><td>{t('pets.status')}</td><td>{t(`petStatus.${pet.status}`)}</td></tr>
+            <tr><td>{t('pets.lastWeight')}</td><td>{weight ? `${fmt.num(weight.weight_kg, 2)} ${t('common.kg')}, ${fmt.date(weight.visited_at)}` : '—'}</td><td>{t('pets.status')}</td><td>{t(`petStatus.${pet.status}`)}</td></tr>
             {(pet.alert_flags || pet.alert_note) && (
-              <tr><td>{t('alerts.title')}</td><td colSpan={3}><b>{[...(pet.alert_flags ?? '').split(',').filter(Boolean).map((f) => t(`alerts.flag.${f}`)), pet.alert_note].filter(Boolean).join(' · ')}</b></td></tr>
+              <tr><td>{t('alerts.title')}</td><td colSpan={3}><b>{[...(pet.alert_flags ?? '').split(',').filter(Boolean).map((f) => t(`alerts.flag.${f}`)), pet.alert_note].filter(Boolean).join(', ')}</b></td></tr>
             )}
           </tbody>
         </table>
@@ -237,7 +237,7 @@ export function CaseReport() {
         {diagnoses.length > 0 && (
           <>
             <h3>{t('docs.diagnoses')}</h3>
-            <p className="doc-dx">{diagnoses.join(' · ')}</p>
+            <p className="doc-dx">{diagnoses.join(', ')}</p>
           </>
         )}
 
@@ -246,21 +246,21 @@ export function CaseReport() {
         {visits.map((v) => (
           <div key={v.id} className="visit-block">
             <div className="visit-head">
-              <b>{fmt.dateTime(v.visited_at)}</b> · {t(`visitType.${v.type}`)}{v.vet_name ? ` · ${v.vet_name}` : ''}
+              <b>{fmt.dateTime(v.visited_at)}</b>, {t(`visitType.${v.type}`)}{v.vet_name ? `, ${v.vet_name}` : ''}
             </div>
             <div className="visit-body">
               {v.complaint && <p><span>{t('visits.complaint')}:</span> {v.complaint}</p>}
               {v.history && <p><span>{t('intake.history')}:</span> {v.history}</p>}
               {[v.weight_kg != null ? `${t('visits.weight')} ${fmt.num(v.weight_kg, 2)} ${t('common.kg')}` : null,
                 v.temperature_c != null ? `${t('visits.temperature')} ${fmt.num(v.temperature_c, 1)}` : null,
-                v.heart_rate != null ? `♥ ${v.heart_rate}/min` : null,
-                v.resp_rate != null ? `🫁 ${v.resp_rate}/min` : null].filter(Boolean).length > 0 && (
+                v.heart_rate != null ? `${t('intake.heartRate')} ${v.heart_rate}` : null,
+                v.resp_rate != null ? `${t('intake.respRate')} ${v.resp_rate}` : null].filter(Boolean).length > 0 && (
                 <p className="vitals">{[v.weight_kg != null ? `${t('visits.weight')} ${fmt.num(v.weight_kg, 2)} ${t('common.kg')}` : null,
                   v.temperature_c != null ? `${t('visits.temperature')} ${fmt.num(v.temperature_c, 1)}` : null,
-                  v.heart_rate != null ? `♥ ${v.heart_rate}/min` : null,
-                  v.resp_rate != null ? `🫁 ${v.resp_rate}/min` : null].filter(Boolean).join(' · ')}</p>
+                  v.heart_rate != null ? `${t('intake.heartRate')} ${v.heart_rate}` : null,
+                  v.resp_rate != null ? `${t('intake.respRate')} ${v.resp_rate}` : null].filter(Boolean).join(', ')}</p>
               )}
-              {examParts(v, t).length > 0 && <p className="vitals exam-line"><span>{t('exam.title')}:</span> {examParts(v, t).map((x) => `${x.label} ${x.text}`).join(' · ')}</p>}
+              {examParts(v, t).length > 0 && <p className="vitals exam-line"><span>{t('exam.title')}:</span> {examParts(v, t).map((x) => `${x.label} ${x.text}`).join(', ')}</p>}
               {v.intake_notes && <p><span>{t('intake.notes')}:</span> {v.intake_notes}</p>}
               {v.diagnosis && <p className="dx"><span>{t('visits.diagnosis')}:</span> <b>{v.diagnosis}</b></p>}
               {v.treatment_notes && <p><span>{t('visits.treatment')}:</span> {v.treatment_notes}</p>}
@@ -305,7 +305,7 @@ export function CaseReport() {
                   return (
                     <tr key={r.id} className={f ? 'flag' : ''}>
                       <td>{i === 0 ? fmt.date(day) : ''}</td>
-                      <td>{r.panel ? `${r.panel} · ` : ''}{r.analyte}</td>
+                      <td>{r.panel ? `${r.panel}, ` : ''}{r.analyte}</td>
                       <td className="r ltr"><b>{r.value != null ? fmt.num(r.value, 2) : r.value_text}</b></td>
                       <td className="ltr">{r.unit ?? ''}</td>
                       <td className="ltr">{range(r)}</td>
@@ -328,7 +328,7 @@ export function CaseReport() {
                   <tr key={r.id}>
                     <td>{fmt.date(r.requested_at)}</td>
                     <td>{t(r.kind === 'XRAY' ? 'xray.title' : 'labReq.title')}</td>
-                    <td>{[...(r.items ?? '').split(',').filter(Boolean).map((k) => requestItemLabel(t, r.kind, k)), r.other].filter(Boolean).join(' · ')}</td>
+                    <td>{[...(r.items ?? '').split(',').filter(Boolean).map((k) => requestItemLabel(t, r.kind, k)), r.other].filter(Boolean).join(', ')}</td>
                     <td>{t(`requests.status.${r.status}`)}</td>
                   </tr>
                 ))}
@@ -345,7 +345,7 @@ export function CaseReport() {
                 {shownFiles.filter(isImage).map((a) => (
                   <figure key={a.id}>
                     {images[a.id] ? <img src={images[a.id]!} alt={a.file_name} /> : <div className="img-missing">{images[a.id] === null ? t('docs.imageMissing') : '…'}</div>}
-                    <figcaption>{t(`attachmentKind.${a.kind}`)} · {fmt.date(a.created_at)} · {a.file_name}</figcaption>
+                    <figcaption>{t(`attachmentKind.${a.kind}`)}, {fmt.date(a.created_at)}, {a.file_name}</figcaption>
                   </figure>
                 ))}
               </div>

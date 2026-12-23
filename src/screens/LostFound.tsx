@@ -25,31 +25,31 @@ export function LostFound() {
   return (
     <div className="page">
       <PageHead title={t('lostFound.title')} sub={t('lostFound.sub')} />
-      {reports.length === 0 && <p className="empty">{t('lostFound.none')}</p>}
-      <ul className="list found-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      <ul className="list found-list">
+        {reports.length === 0 && <li className="empty">{t('lostFound.none')}</li>}
         {reports.map((r) => (
           <li key={r.id} className={`found-item ${r.status === 'NEW' ? 'new' : 'handled'} ${open === r.id ? 'open' : ''}`}>
             <PetAvatar photo={r.photo_url} species={r.species} />
             <div>
               <div className="row">
-                <b style={{ fontSize: 17 }}><a href={`#/pets/${r.pet_id}`}>{r.pet_name}</a></b>
+                <b className="big-name"><a href={`#/pets/${r.pet_id}`}>{r.pet_name}</a></b>
                 <Badge kind={r.status === 'NEW' ? 'bad' : 'ok'}>{t(`lostFound.status.${r.status}`)}</Badge>
                 <span className="muted small">{fmt.dateTime(r.reported_at)}</span>
               </div>
-              <div className="small" style={{ marginTop: 4 }}>
+              <div className="small">
                 {t('lostFound.owner')}: {r.owner_name ? <a href={`#/owners/${r.owner_id ?? ''}`}>{r.owner_name}</a> : '—'} <OwnerCode code={r.owner_code} plain />{' '}
                 {r.owner_phone && <span className="ltr muted">{r.owner_phone}</span>}
               </div>
-              <div className="small" style={{ marginTop: 2 }}>
+              <div className="small">
                 {r.lat != null && r.lng != null
-                  ? <>📍 {t('lostFound.location')} <span className="ltr muted">{r.lat.toFixed(5)}, {r.lng.toFixed(5)}</span>{r.accuracy_m != null ? <span className="muted"> (±{Math.round(r.accuracy_m)} m)</span> : null}</>
+                  ? <><Icon name="pin" /> {t('lostFound.location')} <span className="ltr muted">{r.lat.toFixed(5)}, {r.lng.toFixed(5)}</span>{r.accuracy_m != null ? <span className="muted"> (±{Math.round(r.accuracy_m)} m)</span> : null}</>
                   : <span className="muted">{t('lostFound.noLocation')}</span>}
               </div>
               {(r.finder_name || r.finder_phone) && (
-                <div className="small" style={{ marginTop: 2 }}>{t('lostFound.finder')}: {r.finder_name ?? ''} {r.finder_phone && <span className="ltr">{r.finder_phone}</span>}</div>
+                <div className="small">{t('lostFound.finder')}: {r.finder_name ?? ''} {r.finder_phone && <span className="ltr">{r.finder_phone}</span>}</div>
               )}
               {r.message && <p className="found-msg small" dir="auto">{r.message}</p>}
-              {r.status === 'HANDLED' && <div className="faint small" style={{ marginTop: 4 }}>✓ {t('lostFound.handledBy', { name: r.handled_by_name ?? '—', when: fmt.dateTime(r.handled_at) })}</div>}
+              {r.status === 'HANDLED' && <div className="faint small"><Icon name="check" /> {t('lostFound.handledBy', { name: r.handled_by_name ?? '—', when: fmt.dateTime(r.handled_at) })}</div>}
             </div>
             <div className="row" style={{ justifyContent: 'flex-end', maxWidth: 360 }}>
               {r.lat != null && r.lng != null && <button className="btn sm primary open-map" onClick={() => platform.openExternal(mapUrl(r.lat!, r.lng!))}><Icon name="send" /> {t('lostFound.openMap')}</button>}
@@ -86,13 +86,13 @@ export function PetTag() {
       <QrCode text={url!} size={size === 'lg' ? 144 : size === 'sm' ? 90 : 72} label={t('tag.title')} />
       <b>{pet.name}</b>
       {size !== 'round' && <span>{t('tag.scanMe')}</span>}
-      {size === 'lg' && s.phone && <span className="ltr">{clinic} · {s.phone}</span>}
+      {size === 'lg' && s.phone && <span className="ltr">{clinic}, {s.phone}</span>}
       {size === 'lg' && s.address && <span className="tag-address">{s.address}</span>}
     </div>
   );
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <span className="spacer" />
         {url && isAdmin && <button className="btn ghost" onClick={() => setConfirm('replace')}>{t('tag.replace')}</button>}

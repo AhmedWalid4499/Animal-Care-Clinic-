@@ -6,8 +6,9 @@ import {
   overlappingAppointments, registerGuest, saveAppointment, setAppointmentStatus, type ApptFor, type ApptRow, type PetOption,
 } from '../db/repo';
 import { addDays, fromLocalInput, startOfDayIso, startOfWeek, toLocalInput, today } from '../lib/dates';
-import { Badge, Confirm, Dialog, Field, Icon, PetPicker, StatusBadge, WaButton, speciesEmoji } from '../components/ui';
+import { Badge, Confirm, Dialog, Field, Icon, Meta, PetAvatar, PetPicker, StatusBadge, WaButton, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
+import { useNow } from './IntakeForm';
 import { SPECIES, VISIT_TYPES, type VisitType } from '../db/types';
 import type { T as TFunction } from '../lib/app';
 import { clock, hourRows, hoursOn, parseHours, span, suggestTime, weekdayName, withinHours, type DayHours, type WeekHours } from '../lib/hours';
@@ -32,6 +33,11 @@ export const apptPet = (a: Pick<ApptRow, 'pet_name' | 'is_guest'>, t: TFunction)
 export const apptWaText = (key: string, a: ApptRow, clinic: string, t: TFunction, fmt: { date: (s: string) => string; time: (s: string) => string }) =>
   t(key, { owner: a.owner_name, clinic, pet: a.pet_name || t('appointments.yourPet'), date: fmt.date(a.scheduled_at), time: fmt.time(a.scheduled_at) });
 
+/** Height of one hour in the day view; .slot in styles.css uses the same value through --hour. */
+const HOUR_PX = 72;
+/** Shorter appointments are drawn this long, so their line of text fits. */
+const MIN_DRAWN = 26;
+
 export function Appointments() {
   const { t, fmt } = useApp();
   const go = useNavigate();
@@ -40,13 +46,16 @@ export function Appointments() {
   const view = (sp.get('view') as 'day' | 'week') || 'day';
   const date = sp.get('date') || today();
   const openId = sp.get('open');
-  // ?new=1 (the dashboard's "Book appointment"): open a new booking straight away.
-  const fresh = () => ({ at: suggestTime(hours, date) });
-  const [editing, setEditing] = useState<{ id?: string; at?: string } | null>(openId ? { id: openId } : sp.get('new') ? fresh() : null);
+  const [editing, setEditing] = useState<{ id?: string; at?: string } | null>(openId ? { id: openId } : null);
   // A notification clicked while this screen is already open changes ?open= without remounting it.
   useEffect(() => {
     if (openId) setEditing({ id: openId });
   }, [openId]);
+  // "New appointment" from the top bar or the dashboard.
+  const wantsNew = sp.get('new') === '1';
+  useEffect(() => {
+    if (wantsNew) setEditing({ at: suggestTime(hours, date) });
+  }, [wantsNew, date, hours]);
   const nav = (patch: Record<string, string | null>) => {
     const n = new URLSearchParams(sp);
     for (const [k, v] of Object.entries(patch)) v == null ? n.delete(k) : n.set(k, v);
@@ -56,50 +65,60 @@ export function Appointments() {
   const from = view === 'day' ? date : startOfWeek(date);
   const days = view === 'day' ? 1 : 7;
   const rows = useQuery(() => appointmentsBetween(startOfDayIso(from), startOfDayIso(addDays(from, days))), [from, days]);
-  const title = view === 'day' ? fmt.weekday(date) + ' ' + date.slice(0, 4) : `${fmt.date(from)} – ${fmt.date(addDays(from, 6))}`;
+  const title = view === 'day' ? fmt.longDay(date) : `${fmt.date(from)} – ${fmt.date(addDays(from, 6))}`;
+  const close = () => {
+    setEditing(null);
+    if (openId || wantsNew) nav({ open: null, new: null });
+  };
 
   return (
     <div className="page">
       <PageHead title={t('appointments.title')}>
-        <button className="btn" onClick={() => go('/reminders')}>
-          <Icon name="chat" /> {t('reminders.title')}
-        </button>
-        <button className="btn primary" onClick={() => setEditing(fresh())}>
+        <button className="btn" onClick={() => go('/reminders')}><Icon name="chat" /> {t('reminders.title')}</button>
+        <button className="btn primary" onClick={() => setEditing({ at: suggestTime(hours, date) })}>
           <Icon name="plus" /> {t('appointments.new')}
         </button>
       </PageHead>
       <div className="cal-head">
-        <div className="seg">
-          <button className={view === 'day' ? 'on' : ''} onClick={() => nav({ view: 'day' })}>{t('appointments.day')}</button>
-          <button className={view === 'week' ? 'on' : ''} onClick={() => nav({ view: 'week' })}>{t('appointments.week')}</button>
+        <div className="row nowrap">
+          <button className="btn icon" onClick={() => nav({ date: addDays(date, -days) })} aria-label={t('common.prev')} title={t('common.prev')}><Icon name="prev" /></button>
+          <button className="btn icon" onClick={() => nav({ date: addDays(date, days) })} aria-label={t('common.next')} title={t('common.next')}><Icon name="next" /></button>
         </div>
-        <button className="btn sm" onClick={() => nav({ date: addDays(date, -days) })} aria-label={t('common.prev')}>‹</button>
         <h2>{title}</h2>
-        <button className="btn sm" onClick={() => nav({ date: addDays(date, days) })} aria-label={t('common.next')}>›</button>
-        <button className="btn sm" onClick={() => nav({ date: today() })}>{t('common.today')}</button>
-        <input type="date" value={date} onChange={(e) => e.target.value && nav({ date: e.target.value })} style={{ width: 'auto' }} />
+        <button className="btn" onClick={() => nav({ date: today() })} disabled={date === today()}>{t('common.today')}</button>
+        <input type="date" className={view === 'day' ? 'only-sm' : ''} aria-label={t('common.date')} value={date} onChange={(e) => e.target.value && nav({ date: e.target.value })} />
+        <span className="spacer" />
+        <div className="seg" role="group">
+          <button className={view === 'day' ? 'on' : ''} aria-pressed={view === 'day'} onClick={() => nav({ view: 'day' })}>{t('appointments.day')}</button>
+          <button className={view === 'week' ? 'on' : ''} aria-pressed={view === 'week'} onClick={() => nav({ view: 'week' })}>{t('appointments.week')}</button>
+        </div>
       </div>
 
       <RequestsStrip onOpen={(id) => setEditing({ id })} />
 
       {view === 'day' ? (
-        <DayView date={date} rows={rows} hours={hours} onOpen={(id) => setEditing({ id })} onNew={(at) => setEditing({ at })} />
+        <div className="with-aside">
+          <DayView date={date} rows={rows} hours={hours} onOpen={(id) => setEditing({ id })} onNew={(at) => setEditing({ at })} />
+          <aside className="hide-sm"><MiniMonth date={date} onPick={(d) => nav({ date: d })} /></aside>
+        </div>
       ) : (
-        <div className="week">
+        <div className="week panel">
           {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((d) => {
             const list = rows.filter((a) => toLocalInput(a.scheduled_at).slice(0, 10) === d);
+            const booked = list.filter((a) => a.status === 'SCHEDULED').length;
             const open = hoursOn(hours, d);
             return (
-              <div key={d} className={`day ${d === today() ? 'today' : ''} ${open ? '' : 'closed'}`}>
-                <h3 onClick={() => nav({ view: 'day', date: d })}>
-                  <span>{fmt.weekday(d)}</span>
-                  <span className="faint">{list.filter((a) => a.status === 'SCHEDULED').length || ''}</span>
-                </h3>
+              <div key={d} className={`day ${d === today() ? 'today' : ''} ${list.length ? '' : 'free'} ${open ? '' : 'closed'}`}>
+                <button className="day-head" onClick={() => nav({ view: 'day', date: d })}>
+                  {fmt.weekday(d)}
+                  {booked > 0 && <span className="count">{booked}</span>}
+                </button>
                 <div className="day-hours">{open ? <HoursText d={open} /> : t('hours.closed')}</div>
                 {list.map((a) => (
                   <button key={a.id} className={`chip ${a.status}`} onClick={() => setEditing({ id: a.id })}>
-                    <b>{fmt.time(a.scheduled_at)} · {apptPet(a, t)}</b>
-                    {t(`visitType.${a.type}`)} · {a.owner_name}{a.is_guest ? ` · ${t('appointments.guest')}` : ''}
+                    <span className="num">{fmt.time(a.scheduled_at)}</span>
+                    <b><bdi>{apptPet(a, t)}</bdi></b>
+                    <span><Meta items={[t(`visitType.${a.type}`), !!a.is_guest && t('appointments.guest')]} /></span>
                   </button>
                 ))}
               </div>
@@ -108,7 +127,7 @@ export function Appointments() {
         </div>
       )}
 
-      {editing && <ApptDialog id={editing.id} at={editing.at} onClose={() => { setEditing(null); if (openId) nav({ open: null }); }} />}
+      {editing && <ApptDialog key={editing.id ?? editing.at} id={editing.id} at={editing.at} onClose={close} />}
     </div>
   );
 }
@@ -117,54 +136,138 @@ function HoursText({ d }: { d: DayHours }) {
   return <span className="num">{useHoursLabel()(d)}</span>;
 }
 
+/** A month to jump around in; days with bookings show how many. Weeks start on Saturday. */
+function MiniMonth({ date, onPick }: { date: string; onPick: (d: string) => void }) {
+  const { t, fmt } = useApp();
+  const [first, setFirst] = useState(`${date.slice(0, 7)}-01`);
+  useEffect(() => setFirst(`${date.slice(0, 7)}-01`), [date]);
+  const start = startOfWeek(first);
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const counts = useQuery(() => {
+    const m = new Map<string, number>();
+    for (const a of appointmentsBetween(startOfDayIso(start), startOfDayIso(addDays(start, 42)))) {
+      if (a.status !== 'SCHEDULED') continue;
+      const d = toLocalInput(a.scheduled_at).slice(0, 10);
+      m.set(d, (m.get(d) ?? 0) + 1);
+    }
+    return m;
+  }, [start]);
+  const shift = (n: number) => setFirst(`${addDays(first, n > 0 ? 32 : -1).slice(0, 7)}-01`);
+  return (
+    <section className="section month">
+      <header>
+        <h2>{fmt.month(first)}</h2>
+        <div className="row nowrap">
+          <button className="btn ghost sm icon" onClick={() => shift(-1)} aria-label={t('common.prev')}><Icon name="prev" /></button>
+          <button className="btn ghost sm icon" onClick={() => shift(1)} aria-label={t('common.next')}><Icon name="next" /></button>
+        </div>
+      </header>
+      <div className="month-grid">
+        {cells.slice(0, 7).map((d) => <span key={d} className="dow">{fmt.dayLetter(d)}</span>)}
+        {cells.map((d) => {
+          const n = counts.get(d) ?? 0;
+          return (
+            <button key={d} className={`${d.slice(0, 7) === first.slice(0, 7) ? '' : 'out'} ${d === date ? 'on' : ''} ${d === today() ? 'today' : ''}`} aria-label={`${fmt.date(d)}${n ? ` (${n})` : ''}`} aria-current={d === date ? 'date' : undefined} onClick={() => onPick(d)}>
+              {Number(d.slice(8))}
+              {n > 0 && <i>{n}</i>}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Appointments drawn to scale on the hours of the day; ones that overlap sit side by side. */
 function DayView({ date, rows, hours, onOpen, onNew }: { date: string; rows: ApptRow[]; hours: WeekHours; onOpen: (id: string) => void; onNew: (at: string) => void }) {
   const { t, fmt, locale } = useApp();
+  const now = useNow();
   const open = hoursOn(hours, date);
   const opening = open ? span(open) : null;
-  const rowsOfDay = hourRows(hours, date);
-  const byHour = (h: number) => rows.filter((a) => new Date(a.scheduled_at).getHours() === h);
-  const outside = rows.filter((a) => !rowsOfDay.includes(new Date(a.scheduled_at).getHours()));
-  // An hour row is inside the working hours if any part of it is.
+  const day = weekdayName(locale, parseDateStr(date).getDay());
+  const drawn = useMemo(() => {
+    const items = rows.map((a) => {
+      const d = new Date(a.scheduled_at);
+      const from = d.getHours() * 60 + d.getMinutes();
+      return { a, from, to: from + Math.max(MIN_DRAWN, a.duration_min), lane: 0, lanes: 1 };
+    });
+    // Each run of overlapping appointments shares the width equally.
+    let run: typeof items = [];
+    let end = -1;
+    const settle = () => run.forEach((x) => (x.lanes = Math.max(...run.map((y) => y.lane)) + 1));
+    for (const x of items) {
+      if (x.from >= end) {
+        settle();
+        run = [];
+      }
+      const busy = new Set(run.filter((y) => y.to > x.from).map((y) => y.lane));
+      while (busy.has(x.lane)) x.lane++;
+      run.push(x);
+      end = Math.max(end, x.to);
+    }
+    settle();
+    return items;
+  }, [rows]);
+  // The working hours of the day (src/lib/hours.ts), stretched when something is booked earlier or later.
+  const base = hourRows(hours, date);
+  const first = Math.min(base[0], ...drawn.map((x) => Math.floor(x.from / 60)));
+  const last = Math.min(24, Math.max(base[base.length - 1] + 1, ...drawn.map((x) => Math.ceil(x.to / 60))));
+  // An hour row is inside the working hours if any part of it is; an empty one books no earlier than opening time.
   const working = (h: number) => !!opening && h * 60 < opening.to && (h + 1) * 60 > opening.from;
-  // Clicking an empty row books at the start of that hour, or at opening time if the clinic opens later in the hour.
-  const startOf = (h: number) => {
-    const m = opening && h * 60 < opening.from && (h + 1) * 60 > opening.from ? opening.from : h * 60;
-    return `${date}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  };
+  const y = (min: number) => ((min - first * 60) / 60) * HOUR_PX;
+  const n = new Date(now);
+  const nowMin = n.getHours() * 60 + n.getMinutes();
+  const pad = (x: number) => String(x).padStart(2, '0');
+
   return (
-    <>
+    <div className="day-col">
     {open ? (
-      <p className="faint small day-open">{t('hours.openOn', { day: weekdayName(locale, parseDateStr(date).getDay()) })} <HoursText d={open} /></p>
+      <p className="muted small day-open">{t('hours.openOn', { day })} <HoursText d={open} /></p>
     ) : (
-      <p className="note warn">{t('hours.closedOn', { day: weekdayName(locale, parseDateStr(date).getDay()) })}</p>
+      <p className="note warn">{t('hours.closedOn', { day })}</p>
     )}
-    <div className="slots">
-      {[...outside.length ? [-1] : [], ...rowsOfDay].map((h) => {
-        const list = h === -1 ? outside : byHour(h);
+    <div className="slots panel" style={{ ['--hour' as string]: `${HOUR_PX}px` }}>
+      {Array.from({ length: last - first }, (_, i) => first + i).map((h) => {
+        const free = !drawn.some((x) => x.from < (h + 1) * 60 && x.to > h * 60);
+        const start = (half: boolean) => {
+          const at = h * 60 + (half ? 30 : 0);
+          const min = working(h) ? Math.max(at, opening!.from) : at;
+          onNew(`${date}T${pad(Math.floor(min / 60))}:${pad(min % 60)}`);
+        };
         return (
-          <div key={h} className={`slot ${list.length ? '' : 'add'} ${h >= 0 && !working(h) ? 'off' : ''}`} onClick={() => !list.length && h >= 0 && onNew(startOf(h))}>
-            <div className="h">{h >= 0 ? `${String(h).padStart(2, '0')}:00` : '•'}</div>
-            <div className="c">
-              {list.map((a) => (
-                <div key={a.id} className={`appt ${a.status}`} onClick={(e) => { e.stopPropagation(); onOpen(a.id); }}>
-                  <b className="num">{fmt.time(a.scheduled_at)}</b>
-                  <b>{speciesEmoji[a.species]} {apptPet(a, t)}</b>
-                  {a.is_guest ? <Badge kind="warn">{t('appointments.guest')}</Badge> : null}
-                  <span className="muted small">{a.owner_name} · {t(`visitType.${a.type}`)} · {a.duration_min} {t('common.minutes')}{a.notes ? ` · ${a.notes}` : ''}</span>
-                  <span className="spacer" />
-                  <StatusBadge ns="apptStatus" value={a.status} />
-                </div>
-              ))}
-              {list.length > 0 && h >= 0 && (
-                <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={(e) => { e.stopPropagation(); onNew(`${date}T${String(h).padStart(2, '0')}:${String(Math.min(40, list.length * 20)).padStart(2, '0')}`); }}>+</button>
-              )}
-            </div>
+          <div
+            key={h}
+            className={`slot ${free ? 'add' : ''} ${working(h) ? '' : 'off'}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`${t('appointments.new')} ${pad(h)}:00`}
+            onClick={(e) => start(e.clientY - e.currentTarget.getBoundingClientRect().top > HOUR_PX / 2)}
+            onKeyDown={(e) => e.key === 'Enter' && start(false)}
+          >
+            <span className="h">{pad(h)}:00</span>
+            <span className="c">{free && <span className="hint"><Icon name="plus" /> {t('appointments.new')}</span>}</span>
           </div>
         );
       })}
-      {rows.length === 0 && <p className="faint small" style={{ marginTop: 8 }}>{t('appointments.empty')}</p>}
+      <div className="appts">
+        {drawn.map(({ a, from, to, lane, lanes }) => (
+          <button
+            key={a.id}
+            className={`appt ${a.status}`}
+            style={{ top: y(from) + 1, height: ((to - from) / 60) * HOUR_PX - 2, insetInlineStart: `${(lane / lanes) * 100}%`, width: `calc(${100 / lanes}% - 4px)` }}
+            onClick={() => onOpen(a.id)}
+          >
+            <b className="num">{fmt.time(a.scheduled_at)}</b>
+            <Icon name={a.species} />
+            <b><bdi>{apptPet(a, t)}</bdi></b>
+            <Meta className="muted" items={[a.owner_name, !!a.is_guest && t('appointments.guest'), t(`visitType.${a.type}`), `${a.duration_min} ${t('common.minutes')}`, a.notes]} />
+            {a.status !== 'SCHEDULED' && <span className="state">{t(`apptStatus.${a.status}`)}</span>}
+          </button>
+        ))}
+        {date === today() && nowMin >= first * 60 && nowMin < last * 60 && <div className="now" style={{ top: y(nowMin) }} aria-hidden="true" />}
+      </div>
     </div>
-    </>
+    </div>
   );
 }
 
@@ -176,17 +279,17 @@ function RequestsStrip({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <section className="section requests">
       <header>
-        <h2>{t('appointments.requests')}</h2>
-        <span className="count">{list.length}</span>
+        <h2><Icon name="globe" />{t('appointments.requests')}<span className="count">{list.length}</span></h2>
       </header>
-      <p className="faint small" style={{ margin: '0 0 8px' }}>{t('appointments.requestsHint')}</p>
+      <p className="muted small">{t('appointments.requestsHint')}</p>
       <ul className="list">
         {list.map((a) => (
-          <li key={a.id} className="link" onClick={() => onOpen(a.id)}>
+          <li key={a.id} className="link" {...rowProps(() => onOpen(a.id))}>
             <span className="time">{fmt.date(a.scheduled_at)}<br />{fmt.time(a.scheduled_at)}</span>
+            <PetAvatar species={a.species} size="sm" />
             <div className="main-col">
-              <b>{speciesEmoji[a.species]} {apptPet(a, t)} · {a.owner_name}</b>
-              <div className="sub"><span className="ltr">{a.phone}</span> · {t(`visitType.${a.type}`)}{a.notes ? ` · ${a.notes}` : ''}</div>
+              <b><Meta items={[apptPet(a, t), a.owner_name]} /></b>
+              <div className="sub"><Meta items={[a.phone, t(`visitType.${a.type}`), a.notes]} /></div>
             </div>
             <StatusBadge ns="apptStatus" value={a.status} />
           </li>
@@ -294,21 +397,21 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
             <>
               <button className="btn danger" onClick={() => setDeclining(true)}>{t('appointments.decline')}</button>
               <span className="spacer" />
-              <button className="btn primary" onClick={() => save((sid) => setAppointmentStatus(sid, 'SCHEDULED'))} disabled={!ready}>✓ {t('appointments.accept')}</button>
+              <button className="btn primary" onClick={() => save((sid) => setAppointmentStatus(sid, 'SCHEDULED'))} disabled={!ready}><Icon name="check" /> {t('appointments.accept')}</button>
             </>
           )}
           {existing?.status === 'SCHEDULED' && (
             <>
               <button className="btn danger" onClick={() => status('CANCELLED')}>{t('appointments.cancelAppt')}</button>
               <button className="btn" onClick={() => status('NO_SHOW')}>{t('appointments.noShow')}</button>
-              <button className="btn" onClick={() => status('DONE')}>✓ {canVisit ? t('appointments.markDone') : t('appointments.markDoneOnly')}</button>
+              <button className="btn" onClick={() => status('DONE')}><Icon name="check" /> {canVisit ? t('appointments.markDone') : t('appointments.markDoneOnly')}</button>
             </>
           )}
           {existing && (existing.status === 'NO_SHOW' || existing.status === 'CANCELLED') && (
             <button className="btn" onClick={() => status('SCHEDULED')}>{t('appointments.reopen')}</button>
           )}
           {isGuest && !requested && existing?.status !== 'DONE' && (
-            <button className="btn danger" onClick={() => setConfirmDelete(true)}><Icon name="x" /> {t('appointments.delete')}</button>
+            <button className="btn danger" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> {t('appointments.delete')}</button>
           )}
           {existing?.visit_id && existing.pet_id && <button className="btn" onClick={() => { onClose(); navigate(`/pets/${existing.pet_id}`); }}>{t('appointments.openVisit')}</button>}
           {!requested && <span className="spacer" />}
@@ -322,7 +425,7 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
             <StatusBadge ns="apptStatus" value={existing.status} />
             {isGuest && <Badge kind="warn">{t('appointments.guest')}</Badge>}
             {existing.source === 'ONLINE' && <Badge>{t('appointments.online')}</Badge>}
-            {existing.reminder_sent_at && <span className="faint small">✓ {t('common.reminded', { when: fmt.date(existing.reminder_sent_at) })}</span>}
+            {existing.reminder_sent_at && <span className="sent"><Icon name="check" /> {t('common.reminded', { when: fmt.date(existing.reminder_sent_at) })}</span>}
             <span className="spacer" />
             {(existing.status === 'SCHEDULED' || requested) && (
               <WaButton
@@ -339,7 +442,7 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
           <div className="note bad">
             <b>{t('appointments.declineTitle')}</b>
             <div>{t('appointments.declineBody')}</div>
-            <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+            <div className="row">
               <WaButton small phone={existing.phone} text={apptWaText('wa.bookingDeclined', existing, clinic, t, fmt)} label={t('appointments.tellThem')} />
               <span className="spacer" />
               <button className="btn sm" onClick={() => setDeclining(false)}>{t('common.cancel')}</button>
@@ -350,7 +453,7 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
         {isGuest && existing?.status === 'SCHEDULED' && (
           <div className="note">
             <div>{match?.owner ? t('appointments.matchOwner', { owner: match.owner.full_name, pet: match.pet?.name ?? guest.pet_name ?? '' }) : t('appointments.guestArrive')}</div>
-            <div className="row" style={{ marginTop: 8 }}>
+            <div className="row">
               <button className="btn sm primary" onClick={() => arrive()}>{t('appointments.register')}</button>
             </div>
           </div>
@@ -363,11 +466,11 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
         )}
         {mode === 'pet' ? (
           <Field label={t('appointments.pet')} group>
-            {locked ? <div className="chosen"><b>{pet?.name}</b> · {pet?.owner_name}</div> : <PetPicker value={pet} onChange={setPet} autoFocus={!id} />}
+            {locked ? <div className="chosen"><b><bdi>{pet?.name}</bdi></b> <bdi className="muted">{pet?.owner_name}</bdi></div> : <PetPicker value={pet} onChange={setPet} autoFocus={!id} />}
           </Field>
         ) : (
           <>
-            {!existing && <p className="faint small" style={{ margin: 0 }}>{t('appointments.guestHint')}</p>}
+            {!existing && <p className="muted small">{t('appointments.guestHint')}</p>}
             <div className="grid g2">
               <Field label={t('appointments.guestName')}>
                 <input type="text" value={guest.name} onChange={(e) => setG('name', e.target.value)} disabled={locked} autoFocus={!id} required autoComplete="off" />
@@ -381,7 +484,7 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
               <Field label={t('pets.species')} optional>
                 <select value={guest.species} onChange={(e) => setG('species', e.target.value)} disabled={locked}>
                   <option value="">—</option>
-                  {SPECIES.map((sp) => <option key={sp} value={sp}>{speciesEmoji[sp]} {t(`species.${sp}`)}</option>)}
+                  {SPECIES.map((sp) => <option key={sp} value={sp}>{t(`species.${sp}`)}</option>)}
                 </select>
               </Field>
             </div>
@@ -411,7 +514,7 @@ function ApptDialog({ id, at, onClose }: { id?: string; at?: string; onClose: ()
             {overlap.outside && <><b>{t('hours.outsideTitle')}</b><div>{outsideText}</div></>}
             {overlap.list.length > 0 && <><b>{t('appointments.overlapTitle')}</b>
             <div>{t('appointments.overlapBody', { list: overlap.list.map((o) => `${fmt.time(o.scheduled_at)} ${apptPet(o, t)}`).join(', ') })}</div></>}
-            <div className="row" style={{ marginTop: 8 }}>
+            <div className="row">
               <button className="btn sm" onClick={() => setOverlap(null)}>{t('appointments.reschedule')}</button>
               <button className="btn sm primary" onClick={overlap.then}>{t('common.saveAnyway')}</button>
             </div>

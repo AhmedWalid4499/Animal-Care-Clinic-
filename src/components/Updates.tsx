@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../lib/app';
+import { Icon, Section } from './ui';
 import { isDesktop, updates, type UpdateState } from '../lib/platform';
 import { reloadForUpdate, startWebUpdateChecks, useWebUpdate } from '../lib/webUpdate';
 
@@ -54,7 +55,7 @@ function DesktopUpdateBanner() {
     return (
       <div className="update-banner ready no-print" role="status">
         <span>
-          <b>⬆ {t('updates.bannerReadyTitle', { v: st.version ?? '' })}</b> {t('updates.readyHint')}
+          <b><Icon name="download" /> {t('updates.bannerReadyTitle', { v: st.version ?? '' })}</b> {t('updates.readyHint')}
         </span>
         <span className="row">
           <button className="btn primary sm" onClick={() => updates.install()}>{t('updates.restart')}</button>
@@ -95,11 +96,11 @@ function SideWebUpdateStatus() {
   const nav = useNavigate();
   const st = useWebUpdate();
   if (st.status === 'ready') {
-    return <button type="button" className="side-update ready" onClick={() => void reloadForUpdate()}>⬆ {t('updates.sideWebReady')}</button>;
+    return <button type="button" className="side-update ready" onClick={() => void reloadForUpdate()}><Icon name="download" /> {t('updates.sideWebReady')}</button>;
   }
   return (
     <button type="button" className="side-update quiet" onClick={() => nav(isAdmin ? '/settings?tab=updates' : '/account')}>
-      {t('updates.sideVersion', { v: __APP_VERSION__ })}{st.status === 'none' ? ` · ${t('updates.sideUpToDate')}` : ''}
+      {t('updates.sideVersion', { v: __APP_VERSION__ })}{st.status === 'none' ? `, ${t('updates.sideUpToDate')}` : ''}
     </button>
   );
 }
@@ -111,17 +112,17 @@ function SideDesktopUpdateStatus() {
   if (!st) return null;
   const open = () => nav(isAdmin ? '/settings?tab=updates' : '/account');
   if (st.status === 'ready') {
-    return <button type="button" className="side-update ready" onClick={() => updates.install()}>⬆ {t('updates.sideReady')}</button>;
+    return <button type="button" className="side-update ready" onClick={() => updates.install()}><Icon name="download" /> {t('updates.sideReady')}</button>;
   }
   if (st.status === 'available' && st.reason === 'portable') {
-    return <button type="button" className="side-update ready" onClick={() => updates.openReleases()}>⬆ {t('updates.sideAvailable', { v: st.version ?? '' })}</button>;
+    return <button type="button" className="side-update ready" onClick={() => updates.openReleases()}><Icon name="download" /> {t('updates.sideAvailable', { v: st.version ?? '' })}</button>;
   }
   if (st.status === 'downloading') {
     return <button type="button" className="side-update busy" onClick={open}>⟳ {t('updates.sideDownloading', { p: st.progress })}</button>;
   }
   return (
     <button type="button" className="side-update quiet" onClick={open}>
-      {t('updates.sideVersion', { v: st.current })}{st.status === 'none' ? ` · ${t('updates.sideUpToDate')}` : ''}
+      {t('updates.sideVersion', { v: st.current })}{st.status === 'none' ? `, ${t('updates.sideUpToDate')}` : ''}
     </button>
   );
 }
@@ -141,16 +142,15 @@ export function UpdatesSection({ canChangeAuto = true }: { canChangeAuto?: boole
   else if (st.status === 'error') line = t('updates.error', { e: st.error ?? '' });
 
   return (
-    <div className="form-section">
-      <h2>{t('updates.title')}</h2>
+    <Section title={t('updates.title')} icon="refresh">
       <p className="muted small">
         {t('updates.current')} <code className="ltr">{st.current}</code>
       </p>
       {st.reason && st.reason !== 'portable' ? (
         <div className="note warn">
-          <p style={{ margin: 0 }}>{t(`updates.reason_${st.reason}`)}</p>
+          <p>{t(`updates.reason_${st.reason}`)}</p>
           {st.appPath && (
-            <p className="small muted" style={{ margin: '6px 0 0' }}>
+            <p className="small muted">
               {t('updates.runningFrom')} <code className="ltr">{st.appPath}</code>
             </p>
           )}
@@ -178,6 +178,6 @@ export function UpdatesSection({ canChangeAuto = true }: { canChangeAuto?: boole
           <button className="btn ghost" onClick={() => updates.openReleases()}>{t('updates.download')}</button>
         )}
       </div>
-    </div>
+    </Section>
   );
 }

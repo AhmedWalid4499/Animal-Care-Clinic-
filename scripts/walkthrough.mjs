@@ -49,17 +49,19 @@ await shot('login-ar');
 // --- Vet, Arabic (default)
 await win.getByRole('button', { name: 'مدير' }).click();
 await win.locator('form button.primary').click();
-await win.waitForSelector('.searchbox');
+await win.waitForSelector('.topbar');
 await shot('dashboard-ar');
 
 await step('quick search', async () => {
-  await win.locator('.searchbox input').fill('Lun');
+  await win.locator('.omni input').fill('Lun');
+  await win.locator('.omni-results .hit').first().waitFor();
   await shot('dashboard-search-ar');
-  await win.locator('.searchbox input').fill('');
+  await win.locator('.omni input').fill('');
 });
 
 // Switch to English for the rest of the vet walkthrough
-await win.getByRole('button', { name: 'English' }).click();
+await win.locator('.account-btn').click();
+await win.locator('.account .language').click();
 await shot('dashboard-en');
 
 // The dashboard (redone 14 Nov 2026): greeting, search, four big buttons, one "Needs attention" list, then the day.
@@ -108,7 +110,7 @@ await step('duplicate phone warning', async () => {
 await step('pet record', async () => {
   await go('#/owners');
   await win.getByText('Mona Hassan').first().click();
-  await win.locator('.list li', { hasText: 'Luna' }).click();
+  await win.locator('.pets li', { hasText: 'Luna' }).click();
   await win.waitForSelector('.tabs');
   await shot('pet-timeline');
   await win.getByRole('tab', { name: 'Vaccinations' }).click();
@@ -244,7 +246,7 @@ await step('settings', async () => {
   // Updates have their own tab now (10 Nov 2026), not inside Data & backup.
   if (await win.locator('.tab-enter h2', { hasText: 'Updates' }).count()) throw new Error('Updates still under Data & backup');
   await go('#/settings?tab=updates');
-  await win.locator('.form-section h2', { hasText: 'Updates' }).waitFor();
+  await win.locator('.section h2', { hasText: 'Updates' }).waitFor();
 });
 
 // The updater only runs in an installed app; push its "update downloaded" state from the main process to
@@ -268,7 +270,7 @@ await step('mac not in Applications', async () => {
   await app.evaluate(({ BrowserWindow }, st) => BrowserWindow.getAllWindows()[0].webContents.send('update:state', st), misplaced);
   await win.getByRole('button', { name: 'Move to Applications' }).waitFor();
   await win.getByText('/Volumes/Animal Care Clinic 0.1.1-universal/').waitFor();
-  await win.locator('.form-section:has(h2:text("Updates"))').scrollIntoViewIfNeeded();
+  await win.locator('.section:has(h2:text("Updates"))').scrollIntoViewIfNeeded();
   await shot('update-mac-move');
 });
 
@@ -289,7 +291,7 @@ await step('patient alerts, certificate, reminders', async () => {
   await shot('pet-alerts');
   // The alert follows the pet into the pre-diagnosis.
   await go(`${petHash.split('?')[0]}/intake`);
-  await win.locator('.chosen .alert-chip', { hasText: 'Allergy' }).waitFor();
+  await win.locator('.page .pet-alerts .alert-chip', { hasText: 'Allergy' }).waitFor();
   // Bilingual certificate.
   await go(`${petHash.split('?')[0]}/certificate`);
   await win.locator('.cert-title', { hasText: 'Vaccination Certificate' }).waitFor();
@@ -324,7 +326,7 @@ await step('reports: end-of-day cash and monthly', async () => {
   if (rows < 1) throw new Error('no payments in today\'s cash report');
   await win.locator('.reports table.t', { hasText: 'Dr. Waleed El-Bourgy' }).first().waitFor();
   await shot('report-day');
-  await win.locator('.reports .tabs button', { hasText: 'Monthly' }).click();
+  await win.locator('.reports .report-kind button', { hasText: 'Monthly' }).click();
   await win.locator('.recharts-bar-rectangle >> visible=true').first().waitFor();
   await win.locator('.reports h2', { hasText: 'Who owes money' }).waitFor();
   await shot('report-month');
@@ -394,7 +396,8 @@ await step('stock: running low, restock, invoice takes out, void gives back', as
   await win.keyboard.press('Escape');
   // Voiding the invoice puts the vaccine back.
   await go(invoiceHash);
-  await win.getByRole('button', { name: 'Void invoice' }).click();
+  await win.locator('.pagehead').getByRole('button', { name: 'More' }).click();
+  await win.getByRole('menuitem', { name: 'Void invoice' }).click();
   await win.locator('.dialog .btn.danger').click();
   await go('#/stock');
   if ((await onHand('Vaccine administration')) !== 24) throw new Error(`vaccines after voiding: ${await onHand('Vaccine administration')}`);
@@ -419,7 +422,7 @@ await step('expenses and profit', async () => {
   // Demo: rent 8,000 + supplies 1,250 + 1,500 now.
   if (!total.replace(/[^\d]/g, '').startsWith('10750')) throw new Error(`month total: ${total}`);
   await shot('reports-expenses');
-  await win.locator('.reports .tabs button', { hasText: 'Monthly' }).click();
+  await win.locator('.reports .report-kind button', { hasText: 'Monthly' }).click();
   await win.locator('.tile', { hasText: 'Profit' }).waitFor();
   await shot('report-month-profit');
 });
@@ -442,7 +445,7 @@ await step('prepaid packages', async () => {
   await shot('packages');
   await go('#/owners');
   await win.getByText('Mona Hassan').first().click();
-  await win.locator('.list li', { hasText: 'Luna' }).click();
+  await win.locator('.pets li', { hasText: 'Luna' }).click();
   await win.locator('.pet-packages').getByRole('button', { name: 'Sell a package' }).click();
   const pkgOpt = await win.locator('.dialog select option', { hasText: 'Kitten package (test)' }).getAttribute('value');
   await win.locator('.dialog select').first().selectOption(pkgOpt);
@@ -466,7 +469,7 @@ await step('prepaid packages', async () => {
   await shot('visit-packages');
   await win.getByRole('button', { name: 'Save', exact: true }).click();
   await win.waitForSelector('text=Create an invoice?');
-  await win.locator('.dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await win.locator('.dialog footer').getByRole('button', { name: 'Close', exact: true }).click();
   await win.locator('.pet-packages .pkg-line-chip', { hasText: 'Rabies vaccine (test)' }).waitFor();
   const after = await win.locator('.pet-packages .pkg-line-chip', { hasText: 'Rabies vaccine (test)' }).innerText();
   if (!after.includes('0 of 2 left')) throw new Error(`after the visit: ${after}`);
@@ -753,7 +756,7 @@ await step('working hours', async () => {
 
   // Booking on a Friday warns, and Save anyway still books it.
   await go(`#/appointments?view=day&date=${nextDay(5)}`);
-  await win.getByRole('button', { name: 'New appointment' }).click();
+  await win.locator('.pagehead').getByRole('button', { name: 'New appointment' }).click();
   await win.locator('.dialog input[type=search]').fill('Rocky');
   await win.locator('.picker button').first().click();
   await win.locator('.dialog .warn-text', { hasText: 'closed on Friday' }).waitFor();
@@ -762,7 +765,7 @@ await step('working hours', async () => {
   await shot('appointment-outside-hours');
   await win.locator('.dialog').getByRole('button', { name: 'Save anyway' }).click();
   await win.locator('.dialog').waitFor({ state: 'detached' });
-  await win.waitForSelector('.slot .appt');
+  await win.waitForSelector('.slots .appt');
 });
 
 // "How to use" (change request, 15 Dec 2026): the Admin adds a video; it plays inside the app, and seeking works.
@@ -826,11 +829,12 @@ await step('dark mode', async () => {
 });
 
 await step('assistant cannot reach settings', async () => {
-  await win.getByRole('button', { name: 'Sign out' }).click();
+  await win.locator('.account-btn').click();
+  await win.locator('.account .logout').click();
   await win.getByLabel('Email', { exact: true }).fill('assistant@clinic.local');
   await win.getByLabel('Password', { exact: true }).fill('assist123');
   await win.locator('form button.primary').click();
-  await win.waitForSelector('.searchbox');
+  await win.waitForSelector('.topbar');
   await go('#/settings');
   await win.waitForSelector('text=Settings are for admins only');
   await shot('assistant-blocked-settings');
@@ -886,7 +890,7 @@ await step('assistant settings: updates and account', async () => {
   const ready = { current: '0.1.12', auto: true, supported: true, reason: null, status: 'ready', version: '0.1.13', progress: 100, error: null, releasesUrl: '' };
   await app.evaluate(({ BrowserWindow }, st) => BrowserWindow.getAllWindows()[0].webContents.send('update:state', st), ready);
   await win.getByRole('button', { name: 'Check for updates now' }).waitFor();
-  await win.locator('.form-section').getByRole('button', { name: 'Restart and update' }).waitFor();
+  await win.locator('.section').getByRole('button', { name: 'Restart and update' }).waitFor();
   await win.locator('.auto-state', { hasText: 'Automatic updates: On' }).waitFor();
   if (await win.getByRole('checkbox', { name: 'Update automatically' }).count()) throw new Error('an assistant can switch automatic updates');
   await win.locator('.my-account').getByRole('button', { name: 'Change my password' }).waitFor();
@@ -903,12 +907,17 @@ await step('assistant watches How to use', async () => {
 
 await step('phone layout', async () => {
   await win.setViewportSize({ width: 390, height: 844 });
-  await win.getByRole('button', { name: 'Sign out' }).first().click().catch(() => {});
   await go('#/');
   await shot('phone-dashboard');
   await go('#/how-to');
   await win.locator('video').first().waitFor();
   await shot('phone-how-to');
+  // Every main screen fits a phone without sideways scrolling.
+  for (const h of ['#/', '#/owners', '#/owners/new', '#/appointments?view=day', '#/appointments?view=week', '#/invoices', '#/invoices/new', '#/stock', '#/ward']) {
+    await go(h);
+    const over = await win.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 0) throw new Error(`${h} scrolls sideways by ${over}px`);
+  }
 });
 
 // Persistence: the database file must exist on disk.

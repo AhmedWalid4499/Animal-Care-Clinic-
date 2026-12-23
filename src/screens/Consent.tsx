@@ -20,7 +20,7 @@ import { mimeOf } from '../lib/mime';
 import { publicBase } from '../lib/site';
 import { waMessage } from '../lib/whatsapp';
 import { downloadAttachment, serverUrl } from '../sync/engine';
-import { Badge, Confirm, Field, Icon, SavePdfButton, SheetAddress, WaButton } from '../components/ui';
+import { Badge, Confirm, Field, Icon, SavePdfButton, Section, SheetAddress, WaButton } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { ownerPageUrl } from '../components/OwnerPage';
 import { isImage, useImages } from './Documents';
@@ -41,7 +41,7 @@ function Both({ k, vars, block }: { k: string; vars?: Record<string, string>; bl
       <p className="ar" dir="rtl" lang="ar">{pick(ar as Dict, k, vars)}</p>
     </>
   ) : (
-    <><span dir="ltr">{pick(en as Dict, k, vars)}</span> · <span dir="rtl" lang="ar">{pick(ar as Dict, k, vars)}</span></>
+    <><span dir="ltr">{pick(en as Dict, k, vars)}</span> / <span dir="rtl" lang="ar">{pick(ar as Dict, k, vars)}</span></>
   );
 }
 
@@ -146,12 +146,15 @@ export function ConsentNew() {
   return (
     <div className="page narrow consent-form">
       <PageHead title={t('consent.title')} crumb={{ to: `/pets/${id}`, label: pet.name }} />
+      <Section title={t('consent.sWhat')} icon="clipboard">
       <div className="grid g2">
         <Field label={t('consent.procedure')} className="span2"><input type="text" value={f.procedure} placeholder={t('consent.procedurePh')} onChange={(e) => setF({ ...f, procedure: e.target.value })} autoFocus /></Field>
         <Field label={t('consent.estimate')} optional><input type="number" min="0" step="any" inputMode="decimal" value={f.estimate} onChange={(e) => setF({ ...f, estimate: e.target.value })} /></Field>
         <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={f.anaesthesia} onChange={(e) => setF({ ...f, anaesthesia: e.target.checked })} /> {t('consent.anaesthesia')}</label>
         <Field label={t('common.notes')} className="span2" optional><input type="text" value={f.notes} placeholder={t('consent.notesPh')} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       </div>
+      </Section>
+      <Section title={t('consent.sText')} icon="file">
       <div className="consent-text">
         <Both k="consent.text.intro" vars={vars} block />
         {f.anaesthesia && <Both k="consent.text.anaesthesia" block />}
@@ -159,8 +162,9 @@ export function ConsentNew() {
         <Both k="consent.text.cost" block />
         <Both k="consent.text.contact" block />
       </div>
+      </Section>
+      <Section title={t('consent.howTitle')} icon="sign">
       <div className="consent-how">
-        <div className="muted small" style={{ marginBottom: 6 }}>{t('consent.howTitle')}</div>
         <div className="seg" role="radiogroup" aria-label={t('consent.howTitle')}>
           {(['send', 'screen'] as How[]).map((k) => (
             <button key={k} type="button" role="radio" aria-checked={how === k} className={`consent-how-${k}${how === k ? ' on' : ''}`} onClick={() => setHow(k)}>
@@ -174,11 +178,12 @@ export function ConsentNew() {
       ) : (
         <>
           <Field label={t('consent.signer')}><input type="text" value={f.signer} onChange={(e) => setF({ ...f, signer: e.target.value })} /></Field>
-          <label className="check" style={{ margin: '10px 0' }}><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> {t('consent.agree')}</label>
+          <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> {t('consent.agree')}</label>
           <div className="muted small">{t('consent.signHere')}</div>
           <SignaturePad onChange={setSig} />
         </>
       )}
+      </Section>
       <div className="actionbar">
         <button className="btn" onClick={() => nav(-1)}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={!valid} onClick={save}>{t(how === 'send' ? 'consent.prepare' : 'consent.save')}</button>
@@ -203,7 +208,7 @@ export function ConsentView() {
   const onScreen = c.method === 'SCREEN' && !!c.signature;
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(`/pets/${c.pet_id}?tab=files`)}>{t('app.back')}</button>
         <button className="btn primary" onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
         <SavePdfButton owner={c.owner_name} pet={c.pet_name} doc={t('consent.title')} />
@@ -222,8 +227,8 @@ export function ConsentView() {
           <h2 className="consent-title"><Both k="consent.title" /></h2>
           <table className="facts-table">
             <tbody>
-              <tr><td><Both k="consent.pet" /></td><td><b>{c.pet_name}</b> · <Both k={`species.${c.species}`} /></td></tr>
-              <tr><td><Both k="consent.owner" /></td><td>{c.owner_name} · <span className="ltr">{c.owner_phone}</span></td></tr>
+              <tr><td><Both k="consent.pet" /></td><td><b>{c.pet_name}</b>, <Both k={`species.${c.species}`} /></td></tr>
+              <tr><td><Both k="consent.owner" /></td><td>{c.owner_name}, <span className="ltr">{c.owner_phone}</span></td></tr>
               <tr><td><Both k="consent.procedure" /></td><td><b>{c.procedure}</b></td></tr>
               <tr><td><Both k="consent.estimate" /></td><td>{money}</td></tr>
               {c.notes && <tr><td><Both k="common.notes" /></td><td>{c.notes}</td></tr>}
@@ -337,16 +342,16 @@ function ConsentPanel({ c }: { c: ConsentRow }) {
   return (
     <section className="section consent-panel no-print">
       <header>
-        <h2 style={{ margin: 0 }}>{t('consent.title')}</h2>
+        <h2>{t('consent.title')}</h2>
         <Badge kind={statusKind[c.status]}>{t(`consent.status.${c.status}`)}</Badge>
       </header>
-      {c.status === 'AWAITING' && <p className="muted small" style={{ marginTop: 0 }}>{t('consent.sendHint')}</p>}
+      {c.status === 'AWAITING' && <p className="muted small">{t('consent.sendHint')}</p>}
       {c.status === 'RECEIVED' && <p className="note"><b>{t('consent.receivedTitle')}.</b> {t('consent.receivedHint')}</p>}
       {signed && (
         <div className="consent-copy">
           <div className="muted small">
-            {t('consent.signedCopyAt')} {c.signed_at ? fmt.dateTime(c.signed_at) : '—'}{how ? ` · ${how}` : ''}
-            {c.status === 'SIGNED' && c.method === 'OWNER_PAGE' && c.reviewed_by_name ? ` · ${t('consent.reviewedBy', { name: c.reviewed_by_name })}` : ''}
+            {t('consent.signedCopyAt')} {c.signed_at ? fmt.dateTime(c.signed_at) : '—'}{how ? `, ${how}` : ''}
+            {c.status === 'SIGNED' && c.method === 'OWNER_PAGE' && c.reviewed_by_name ? `, ${t('consent.reviewedBy', { name: c.reviewed_by_name })}` : ''}
           </div>
           {previews[signed.id] && <img src={previews[signed.id]!} alt={t('consent.signedCopy')} />}
           <div className="row">
@@ -372,7 +377,7 @@ function ConsentPanel({ c }: { c: ConsentRow }) {
             <button className="btn upload-signed" onClick={() => void upload()}><Icon name="file" /> {t('consent.uploadSigned')}</button>
             <button className="btn ghost cancel-consent" onClick={() => setConfirm(true)}>{t('consent.cancel')}</button>
           </div>
-          {!link && <p className="faint small" style={{ margin: '6px 0 0' }}>{t('consent.sendWaFileHint')}</p>}
+          {!link && <p className="faint small">{t('consent.sendWaFileHint')}</p>}
           <label className="check">
             <input type="checkbox" className="consent-on-page" checked={!!c.on_page} disabled={!pageOk} onChange={(e) => togglePage(e.target.checked)} /> {t('consent.onPage')}
           </label>

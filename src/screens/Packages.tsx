@@ -12,7 +12,7 @@ import {
 } from '../db/repo';
 import { SPECIES, type PackageType } from '../db/types';
 import { today } from '../lib/dates';
-import { Badge, Confirm, Dialog, Field, Icon } from '../components/ui';
+import { Badge, Confirm, Dialog, Field, Icon, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { PricingTabs } from '../components/Sections';
 
@@ -39,9 +39,9 @@ export function PackagesPage() {
             <thead><tr><th>{t('packages.name')}</th><th>{t('packages.lines')}</th><th>{t('packages.forSpecies')}</th><th>{t('packages.validDays')}</th><th className="r">{t('packages.price')}</th><th>{t('common.status')}</th></tr></thead>
             <tbody>
               {rows.map((p) => (
-                <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} onClick={() => setEdit(p)}>
+                <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(p))}>
                   <td><b>{p.name}</b></td>
-                  <td>{packageItems(p.items).map((i) => `${i.qty} × ${i.label}`).join(' · ')}</td>
+                  <td>{packageItems(p.items).map((i) => `${i.qty} × ${i.label}`).join(', ')}</td>
                   <td>{p.species ? p.species.split(',').map((s) => t(`species.${s}`)).join(', ') : t('packages.anySpecies')}</td>
                   <td className="num">{p.valid_days ?? '—'}</td>
                   <td className="r num"><b>{fmt.money(p.price)}</b></td>
@@ -96,7 +96,7 @@ function PackageTypeDialog({ item, onClose }: { item: Partial<PackageType>; onCl
         <Field label={t('packages.price')}><input type="number" min="0" step="0.01" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
         <Field label={t('packages.validDays')} hint={t('packages.validHint')} optional><input type="number" min="1" inputMode="numeric" value={f.valid_days} onChange={(e) => setF({ ...f, valid_days: e.target.value })} /></Field>
         <Field label={t('packages.forSpecies')} className="span2" group optional>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="row">
             {SPECIES.map((s) => (
               <label key={s} className="check">
                 <input type="checkbox" checked={f.species.includes(s)} onChange={(e) => setF({ ...f, species: e.target.checked ? [...f.species, s] : f.species.filter((x) => x !== s) })} /> {t(`species.${s}`)}
@@ -105,7 +105,7 @@ function PackageTypeDialog({ item, onClose }: { item: Partial<PackageType>; onCl
           </div>
         </Field>
       </div>
-      <h3 style={{ margin: '14px 0 6px' }}>{t('packages.lines')}</h3>
+      <h3>{t('packages.lines')}</h3>
       {f.items.map((it, i) => (
         <div className="repeat pkg-line" key={i}>
           <Field label={t('packages.line')}><input type="text" value={it.label} placeholder={t('packages.linePh')} onChange={(e) => setLine(i, { label: e.target.value })} /></Field>
@@ -123,7 +123,7 @@ function PackageTypeDialog({ item, onClose }: { item: Partial<PackageType>; onCl
         </div>
       ))}
       <button type="button" className="btn sm" onClick={() => setF({ ...f, items: [...f.items, { key: '', label: '', qty: '1', vaccine_type_id: '' }] })}><Icon name="plus" /> {t('packages.addLine')}</button>
-      <div className="grid g2" style={{ marginTop: 12 }}>
+      <div className="grid g2">
         <Field label={t('common.notes')} optional><input type="text" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
         <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> {t('common.active')}</label>
       </div>
@@ -160,7 +160,7 @@ export function PetPackagesPanel({ petId }: { petId: string }) {
   return (
     <section className="section pet-packages">
       <header>
-        <h2>📦 {t('packages.petTitle')}</h2>
+        <h2><Icon name="box" /> {t('packages.petTitle')}</h2>
         {current.length > 0 && <span className="count">{current.length}</span>}
         <span className="spacer" />
         {canSell && <button type="button" className="btn sm" onClick={() => setSell(true)}><Icon name="plus" /> {t('packages.sell')}</button>}
@@ -169,7 +169,7 @@ export function PetPackagesPanel({ petId }: { petId: string }) {
         {shown.map((p) => (
           <li key={p.id} className={p === open ? 'on' : current.includes(p) ? '' : 'done'}>
             <div className="main-col">
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row">
                 <button type="button" className="linkbtn" onClick={() => setOpen(p)}><b>{p.name}</b></button>
                 {p.status === 'CANCELLED' ? <Badge kind="bad">{t('packages.cancelled')}</Badge>
                   : p.done ? <Badge>{t('packages.allUsed')}</Badge>
@@ -252,28 +252,28 @@ function PackageDialog({ pkg, canUndo, canCancel, onClose }: { pkg: PetPackageRo
       onClose={onClose}
       wide
       footer={<>
-        {canCancel && pkg.status === 'ACTIVE' && <button className="btn danger" style={{ marginInlineEnd: 'auto' }} onClick={() => setCancel(true)}>{t('packages.cancel')}</button>}
+        {canCancel && pkg.status === 'ACTIVE' && <button className="btn danger" onClick={() => setCancel(true)}>{t('packages.cancel')}</button>}
         {pkg.invoice_id && <button className="btn" onClick={() => nav(`/invoices/${pkg.invoice_id}`)}><Icon name="receipt" /> {t('packages.invoice', { number: pkg.invoice_number ?? '' })}</button>}
         <button className="btn" onClick={onClose}>{t('common.close')}</button>
       </>}
     >
       <p className="muted small">
-        {fmt.date(pkg.started_at)}{pkg.expires_at ? ` → ${fmt.date(pkg.expires_at)}` : ''} · {fmt.money(pkg.price)}
-        {pkg.status === 'CANCELLED' ? ` · ${t('packages.cancelled')}` : ''}{pkg.notes ? ` · ${pkg.notes}` : ''}
+        {fmt.date(pkg.started_at)}{pkg.expires_at ? ` – ${fmt.date(pkg.expires_at)}` : ''}, {fmt.money(pkg.price)}
+        {pkg.status === 'CANCELLED' ? `, ${t('packages.cancelled')}` : ''}{pkg.notes ? `, ${pkg.notes}` : ''}
       </p>
       <table className="t compact">
         <tbody>
           {pkg.lines.map((l) => <tr key={l.key}><td>{l.label}</td><td className="r num"><b>{t('packages.leftOf', { left: l.left, qty: l.qty })}</b></td></tr>)}
         </tbody>
       </table>
-      <h3 style={{ margin: '14px 0 6px' }}>{t('packages.history')}</h3>
+      <h3>{t('packages.history')}</h3>
       <table className="t compact">
         <tbody>
           {pkg.uses.length === 0 && <tr><td className="muted">{t('packages.noUses')}</td></tr>}
           {pkg.uses.map((u) => (
             <tr key={u.id} className={u.status === 'VOID' ? 'greyed' : ''}>
               <td>{fmt.dateTime(u.used_at)}</td>
-              <td>{u.label}{u.status === 'VOID' ? ` · ${t('suppliers.voided')}` : ''}</td>
+              <td>{u.label}{u.status === 'VOID' ? `, ${t('suppliers.voided')}` : ''}</td>
               <td className="muted">{u.user_name ?? '—'}</td>
               <td className="r">{canUndo && u.status === 'ACTIVE' && <button type="button" className="btn sm ghost" onClick={() => setUndo(u.id)}>{t('packages.undo')}</button>}</td>
             </tr>
@@ -302,11 +302,11 @@ export function VisitPackagesSection({ petId, value, onChange, usedHere }: {
   const toggle = (p: string, k: string, yes: boolean) => onChange(yes ? [...value, { pet_package_id: p, item_key: k }] : value.filter((v) => !(v.pet_package_id === p && v.item_key === k)));
   return (
     <div className="form-section visit-packages">
-      <h2>📦 {t('packages.visitSection')}</h2>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('packages.visitHint')}</p>
-      {usedHere.map((u) => <p key={u.id} className="small" style={{ margin: '2px 0' }}>✓ {u.name}: {u.label} <span className="muted">· {t('packages.usedHere')}</span></p>)}
+      <h2><Icon name="box" /> {t('packages.visitSection')}</h2>
+      <p className="muted small">{t('packages.visitHint')}</p>
+      {usedHere.map((u) => <p key={u.id} className="small"><Icon name="check" /> {u.name}: {u.label} <span className="muted">{t('packages.usedHere')}</span></p>)}
       {pkgs.map((p) => (
-        <div key={p.id} className="row" style={{ flexWrap: 'wrap', gap: 14, margin: '6px 0' }}>
+        <div key={p.id} className="row">
           <b>{p.name}</b>
           {p.lines.filter((l) => l.left > 0).map((l) => (
             <label key={l.key} className="check">

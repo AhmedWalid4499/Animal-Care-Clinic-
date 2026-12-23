@@ -28,7 +28,7 @@ function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
         <p>Only one window on this device can have the clinic’s records open, so no change is ever overwritten.</p>
       </section>
       <button className="btn primary" disabled={busy} onClick={() => { setBusy(true); onUseHere(); }}>
-        {busy ? '…' : 'استخدمه هنا · Use it here'}
+        {busy ? '…' : 'استخدمه هنا / Use it here'}
       </button>
     </div>
   );

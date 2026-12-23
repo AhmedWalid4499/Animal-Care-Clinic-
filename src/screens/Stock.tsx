@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { correctStock, expiringStock, lowDrugs, lowStock, restock, stockHistory, stockLevels, type StockRow } from '../db/repo';
 import { daysBetween, today } from '../lib/dates';
-import { Badge, Dialog, Field, Icon } from '../components/ui';
+import { Badge, Dialog, Field, Icon, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { StockTabs } from '../components/Sections';
 
@@ -37,16 +37,16 @@ export function StockPage() {
               {rows.map((r) => {
                 const low = r.on_hand <= (r.low_stock ?? 0);
                 return (
-                  <tr key={r.id} className={`link ${r.is_active ? '' : 'greyed'}`} onClick={() => setAct({ row: r, kind: 'history' })}>
-                    <td><b>{name(r)}</b> <span className="muted small">· {t(`priceCategory.${r.category}`)}</span></td>
+                  <tr key={r.id} className={`link ${r.is_active ? '' : 'greyed'}`} {...rowProps(() => setAct({ row: r, kind: 'history' }))}>
+                    <td><b>{name(r)}</b> <span className="muted small">{t(`priceCategory.${r.category}`)}</span></td>
                     <td className="r num"><b>{fmt.num(r.on_hand, 2)}</b></td>
                     <td className="r num muted">{r.low_stock != null ? fmt.num(r.low_stock, 2) : '—'}</td>
                     <td>{r.on_hand <= 0 ? <Badge kind="bad">{t('stock.out')}</Badge> : low ? <Badge kind="warn">{t('stock.low')}</Badge> : <Badge kind="ok">{t('stock.ok')}</Badge>}</td>
                     <td className="muted">{r.last_move ? fmt.date(r.last_move) : '—'}</td>
                     {isAdmin && (
                       <td className="r" onClick={(e) => e.stopPropagation()}>
-                        <span className="row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                          <button type="button" className="btn sm primary" onClick={() => setAct({ row: r, kind: 'restock' })}><Icon name="plus" /> {t('stock.restock')}</button>
+                        <span className="row">
+                          <button type="button" className="btn sm" onClick={() => setAct({ row: r, kind: 'restock' })}><Icon name="plus" /> {t('stock.restock')}</button>
                           <button type="button" className="btn sm" onClick={() => setAct({ row: r, kind: 'count' })}>{t('stock.count')}</button>
                         </span>
                       </td>
@@ -59,8 +59,8 @@ export function StockPage() {
         </div>
       )}
       {expiring.length > 0 && (
-        <section className="section expiring" style={{ marginTop: 22 }}>
-          <header><h2>⏳ {t('stock.expiringTitle')}</h2><span className="count">{expiring.length}</span></header>
+        <section className="section expiring">
+          <header><h2><Icon name="clock" /> {t('stock.expiringTitle')}</h2><span className="count">{expiring.length}</span></header>
           <p className="muted small">{t('stock.expiringHint')}</p>
           <table className="t">
             <thead><tr><th>{t('stock.item')}</th><th>{t('stock.batch')}</th><th>{t('stock.expires')}</th><th className="r">{t('stock.left')}</th></tr></thead>
@@ -102,7 +102,7 @@ function MoveDialog({ row, kind, name, onClose }: { row: StockRow; kind: 'restoc
   };
   return (
     <Dialog
-      title={`${kind === 'restock' ? t('stock.restock') : t('stock.count')} · ${name}`}
+      title={`${kind === 'restock' ? t('stock.restock') : t('stock.count')}, ${name}`}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" disabled={!valid} onClick={save}>{t('common.save')}</button></>}
     >
@@ -127,7 +127,7 @@ function HistoryDialog({ row, name, onClose }: { row: StockRow; name: string; on
   const { t, fmt } = useApp();
   const moves = useQuery(() => stockHistory(row.id), [row.id]);
   return (
-    <Dialog title={`${t('stock.history')} · ${name}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>{t('common.close')}</button>}>
+    <Dialog title={`${t('stock.history')}, ${name}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>{t('common.close')}</button>}>
       <p className="muted small">{t('stock.nowOnHand', { n: fmt.num(row.on_hand, 2) })}</p>
       <div className="tablewrap">
         <table className="t compact">
@@ -137,10 +137,10 @@ function HistoryDialog({ row, name, onClose }: { row: StockRow; name: string; on
             {moves.map((m) => (
               <tr key={m.id}>
                 <td>{fmt.dateTime(m.at)}</td>
-                <td>{t(`stock.reason.${m.reason}`)}{m.invoice_number ? <span className="ltr muted"> · {m.invoice_number}</span> : null}</td>
+                <td>{t(`stock.reason.${m.reason}`)}{m.invoice_number ? <span className="ltr muted"> {m.invoice_number}</span> : null}</td>
                 <td className={`r num ${m.qty < 0 ? 'neg' : 'pos'}`}>{m.qty > 0 ? '+' : ''}{fmt.num(m.qty, 2)}</td>
                 <td>{m.user_name ?? '—'}</td>
-                <td className="muted">{[m.batch_no ? `${t('stock.batch')} ${m.batch_no}` : null, m.expires_at ? `${t('stock.expires')} ${fmt.date(m.expires_at)}` : null, m.note].filter(Boolean).join(' · ')}</td>
+                <td className="muted">{[m.batch_no ? `${t('stock.batch')} ${m.batch_no}` : null, m.expires_at ? `${t('stock.expires')} ${fmt.date(m.expires_at)}` : null, m.note].filter(Boolean).join(', ')}</td>
               </tr>
             ))}
           </tbody>
@@ -162,25 +162,25 @@ export function LowStockSection() {
     <div className="note warn low-stock" role="status">
       {rows.length > 0 && (
         <div>
-          <b>📦 {t('stock.runningLow')}</b>{' '}
+          <b><Icon name="box" /> {t('stock.runningLow')}</b>{' '}
           {rows.map((r, i) => (
-            <span key={r.id}>{i ? ' · ' : ''}{locale === 'ar' ? r.name_ar : r.name_en}: <b className="num">{fmt.num(r.on_hand, 2)}</b></span>
+            <span key={r.id}>{i ? ', ' : ''}{locale === 'ar' ? r.name_ar : r.name_en}: <b className="num">{fmt.num(r.on_hand, 2)}</b></span>
           ))}
         </div>
       )}
       {drugs.length > 0 && (
         <div>
-          <b>💊 {t('drugs.runningLow')}</b>{' '}
+          <b><Icon name="pill" /> {t('drugs.runningLow')}</b>{' '}
           {drugs.map((d, i) => (
-            <span key={d.id}>{i ? ' · ' : ''}{d.name}: <b className="num">{fmt.num(d.stock_qty ?? 0, 2)}</b>{d.stock_unit ? ` ${d.stock_unit}` : ''}</span>
+            <span key={d.id}>{i ? ', ' : ''}{d.name}: <b className="num">{fmt.num(d.stock_qty ?? 0, 2)}</b>{d.stock_unit ? ` ${d.stock_unit}` : ''}</span>
           ))}
         </div>
       )}
       {expiring.length > 0 && (
         <div>
-          <b>⏳ {t('stock.expiringSoon')}</b>{' '}
+          <b><Icon name="clock" /> {t('stock.expiringSoon')}</b>{' '}
           {expiring.slice(0, 4).map((b, i) => (
-            <span key={i}>{i ? ' · ' : ''}{locale === 'ar' ? b.name_ar : b.name_en}{b.batch_no ? <span className="ltr"> ({b.batch_no})</span> : null}: {fmt.date(b.expires_at!)}</span>
+            <span key={i}>{i ? ', ' : ''}{locale === 'ar' ? b.name_ar : b.name_en}{b.batch_no ? <span className="ltr"> ({b.batch_no})</span> : null}: {fmt.date(b.expires_at!)}</span>
           ))}
           {expiring.length > 4 ? ` +${expiring.length - 4}` : ''}
         </div>

@@ -8,7 +8,7 @@ import {
   addCareTasks, admitPet, dischargePet, listVets, overdueTasks, petAdmission, tickTask, wardBoard, type PetOption, type WardRow, type WardTask,
 } from '../db/repo';
 import { isDesktop, platform } from '../lib/platform';
-import { Badge, Dialog, Field, Icon, PetAlerts, PetPicker, speciesEmoji } from '../components/ui';
+import { Badge, Dialog, Field, Icon, PetAlerts, PetAvatar, PetPicker } from '../components/ui';
 import { PageHead } from '../components/Layout';
 
 const GRACE_MIN = 10;
@@ -38,7 +38,7 @@ export function Ward() {
       <PageHead title={t('ward.title')} sub={rows.length ? t('ward.sub', { n: rows.length }) : t('ward.empty')}>
         {canVisit && <button className="btn primary" onClick={() => setAdmit(true)}><Icon name="plus" /> {t('ward.admit')}</button>}
       </PageHead>
-      {overdue > 0 && <p className="note warn" role="status">⏰ {t('ward.overdueN', { n: overdue })}</p>}
+      {overdue > 0 && <p className="note warn" role="status"><Icon name="clock" /> {t('ward.overdueN', { n: overdue })}</p>}
       <div className="ward-grid">
         {rows.map((r) => <WardCard key={r.id} row={r} />)}
       </div>
@@ -59,10 +59,11 @@ function WardCard({ row }: { row: WardRow }) {
   return (
     <section className={`ward-card ${row.tasks.some(isOverdue) ? 'late' : ''}`}>
       <header>
-        <div>
-          <button type="button" className="linkbtn" onClick={() => nav(`/pets/${row.pet_id}`)}><b>{speciesEmoji[row.species]} {row.pet_name}</b></button>
+        <PetAvatar species={row.species} size="sm" />
+        <div className="main-col">
+          <button type="button" className="linkbtn" onClick={() => nav(`/pets/${row.pet_id}`)}><b>{row.pet_name}</b></button>
           {row.cage && <Badge kind="info">{t('ward.cage')} {row.cage}</Badge>}
-          <div className="muted small">{row.owner_name} · {t('ward.since', { when: fmt.dateTime(row.admitted_at) })}{row.vet_name ? ` · ${row.vet_name}` : ''}</div>
+          <div className="muted small">{row.owner_name}, {t('ward.since', { when: fmt.dateTime(row.admitted_at) })}{row.vet_name ? `, ${row.vet_name}` : ''}</div>
         </div>
       </header>
       <PetAlerts flags={row.alert_flags} note={row.alert_note} />
@@ -73,7 +74,7 @@ function WardCard({ row }: { row: WardRow }) {
           <li key={x.id} className={isOverdue(x) ? 'overdue' : ''}>
             <span className="time num">{fmt.time(x.due_at)}<span className="small muted"> {fmt.date(x.due_at) !== fmt.date(new Date().toISOString()) ? fmt.date(x.due_at) : ''}</span></span>
             <span className="what">{x.task}</span>
-            <button type="button" className="btn sm primary" onClick={() => { tickTask(x.id, 'DONE', user?.id ?? null); toast(t('ward.given', { task: x.task })); }}>✓ {t('ward.done')}</button>
+            <button type="button" className="btn sm primary" onClick={() => { tickTask(x.id, 'DONE', user?.id ?? null); toast(t('ward.given', { task: x.task })); }}><Icon name="check" /> {t('ward.done')}</button>
             <button type="button" className="btn sm ghost" onClick={() => setSkip(x)}>{t('ward.skip')}</button>
           </li>
         ))}
@@ -86,9 +87,9 @@ function WardCard({ row }: { row: WardRow }) {
               {done.slice().reverse().map((x) => (
                 <li key={x.id}>
                   <span className="time num">{fmt.time(x.due_at)}</span>
-                  <span className="what">{x.task}{x.note ? <span className="muted"> · {x.note}</span> : null}</span>
-                  <span className="small muted">{x.status === 'DONE' ? '✓' : t('ward.skipped')} {x.done_at ? fmt.time(x.done_at) : ''} {x.done_by_name ?? ''}</span>
-                  <button type="button" className="btn sm ghost" onClick={() => tickTask(x.id, 'DUE', null)} title={t('ward.undo')}>↺</button>
+                  <span className="what">{x.task}{x.note ? <span className="muted"> {x.note}</span> : null}</span>
+                  <span className="small muted">{x.status === 'DONE' ? <Icon name="check" /> : t('ward.skipped')} {x.done_at ? fmt.time(x.done_at) : ''} {x.done_by_name ?? ''}</span>
+                  <button type="button" className="btn sm ghost" onClick={() => tickTask(x.id, 'DUE', null)} title={t('ward.undo')} aria-label={t('ward.undo')}><Icon name="refresh" /></button>
                 </li>
               ))}
             </ul>
@@ -96,7 +97,7 @@ function WardCard({ row }: { row: WardRow }) {
         </>
       )}
       {canVisit && (
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row">
           <button type="button" className="btn sm" onClick={() => setAdding(true)}><Icon name="plus" /> {t('ward.addTask')}</button>
           <span className="spacer" />
           <button type="button" className="btn sm" onClick={() => setDischarge(true)}>{t('ward.discharge')}</button>
@@ -176,7 +177,7 @@ function SkipDialog({ task, onClose }: { task: WardTask; onClose: () => void }) 
   const [note, setNote] = useState('');
   return (
     <Dialog
-      title={`${t('ward.skip')} · ${task.task}`}
+      title={`${t('ward.skip')}, ${task.task}`}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={!note.trim()} onClick={() => { tickTask(task.id, 'SKIPPED', user?.id ?? null, note.trim()); onClose(); }}>{t('ward.skip')}</button></>}
@@ -192,7 +193,7 @@ function DischargeDialog({ row, onClose }: { row: WardRow; onClose: () => void }
   const left = row.tasks.filter((x) => x.status === 'DUE').length;
   return (
     <Dialog
-      title={`${t('ward.discharge')} · ${row.pet_name}`}
+      title={`${t('ward.discharge')}, ${row.pet_name}`}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" onClick={() => { dischargePet(row.id, note); toast(t('app.saved')); onClose(); }}>{t('ward.discharge')}</button></>}
@@ -218,7 +219,7 @@ export function WardWatcher() {
       if (!fresh.length) return;
       fresh.forEach((x) => told.current.add(x.id));
       const text = fresh.length === 1 ? t('ward.lateOne', { task: fresh[0].task, pet: fresh[0].pet_name }) : t('ward.lateMany', { n: fresh.length });
-      toast(`⏰ ${text}`);
+      toast(text);
       if (isDesktop && typeof Notification !== 'undefined' && !(await platform.isForeground())) {
         const n = new Notification(t('ward.title'), { body: text, tag: 'ward-overdue' });
         n.onclick = () => { platform.showWindow(); location.hash = '#/ward'; };

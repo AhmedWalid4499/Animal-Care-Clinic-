@@ -1,5 +1,6 @@
 // Dental tab (change request, 19 Nov 2026): an occlusal view of the pet's mouth — upper jaw on top, lower jaw below,
 // the pet's right on the viewer's left (as on a veterinary dental chart). Teeth come from the pet's age.
+import { Icon } from './ui';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '../lib/app';
 import type { PetRow } from '../db/repo';
@@ -275,7 +276,7 @@ export function DentalTab({ pet }: { pet: PetRow }) {
     else if (!slot) status = t(td.deciduous ? 'dental.notNowBaby' : 'dental.notNowAdult');
     return {
       title: toothName(td),
-      subtitle: `${t('dental.triadan')} ${td.id} · ${t(`dental.typeName.${td.type}`)}`,
+      subtitle: `${t('dental.triadan')} ${td.id}, ${t(`dental.typeName.${td.type}`)}`,
       status,
       facts,
       about: td.carnassial ? t('dental.fn.CARN') : a === 'CAT' && td.type === 'M' ? t('dental.fn.CAT_M') : t(`dental.fn.${td.type}`),
@@ -315,10 +316,10 @@ export function DentalTab({ pet }: { pet: PetRow }) {
     <div className="clin-chart">
       <div className="row clin-head">
         <p className={`note ${stage === 'SENIOR' || stage === 'UNKNOWN' ? 'warn' : ''}`} style={{ margin: 0, flex: 1, minWidth: 220 }}>
-          {ageLabel && <b>{t('dental.age', { age: ageLabel })} · </b>}
+          {ageLabel && <b>{t('dental.age', { age: ageLabel })}, </b>}
           {t(`dental.stage.${stage}`, { n })}
         </p>
-        <div className="field" style={{ gap: 2 }}>
+        <div className="field">
           <span>{t('dental.view')}</span>
           <div className="seg">
             {(['auto', 'deciduous', 'permanent'] as DentalView[]).map((v) => (
@@ -327,7 +328,7 @@ export function DentalTab({ pet }: { pet: PetRow }) {
           </div>
         </div>
       </div>
-      <p className="faint small" style={{ margin: '8px 0 0' }}>{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
+      <p className="faint small">{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
 
       <div className="clin-grid">
         <div className="clin-stage" ref={hover.wrap} onPointerLeave={hover.clear}>
@@ -423,8 +424,8 @@ export function DentalTab({ pet }: { pet: PetRow }) {
             naturalHex={soft ? BASE.gum : natural}
             empty={t('dental.pick')}
           />
-          <button type="button" className={`btn ghost sm ${sel === 'MOUTH' ? 'on' : ''}`} style={{ marginTop: 8 }} onClick={() => state.select('MOUTH')}>
-            ✎ {t('dental.general')}
+          <button type="button" className={`btn ghost sm ${sel === 'MOUTH' ? 'on' : ''}`} onClick={() => state.select('MOUTH')}>
+            <Icon name="edit" /> {t('dental.general')}
           </button>
         </div>
       </div>

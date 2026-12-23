@@ -14,7 +14,7 @@ import {
   type ChatFile, type ChatMessage, type Conversation,
 } from '../chat/store';
 import { startCall, useCall } from '../chat/call';
-import { Confirm, Dialog, Field, Icon } from '../components/ui';
+import { Confirm, Dialog, Field, Icon, rowProps } from '../components/ui';
 import { PersonAvatar, ProfileCard, firstName, lastSeen, shownStatus, useLinked, type Shown } from '../components/Person';
 import { MentionPicker, MentionText, RecordingBar, VoicePlayer, mentionOptions, mentionsIn, useVoiceRecorder, voiceClock, type MentionOption } from './ChatExtras';
 
@@ -68,10 +68,10 @@ function systemLine(m: ChatMessage, users: Users, me: string | undefined, t: T) 
 export function messagePreview(m: ChatMessage | null, c: Conversation, users: Users, me: string | undefined, t: T): string {
   if (!m) return '';
   if (m.deleted_at) return t('chat.deleted');
-  if (m.kind === 'call') return `📞 ${callLine(m, me, t)}`;
+  if (m.kind === 'call') return callLine(m, me, t);
   if (m.kind === 'system') return systemLine(m, users, me, t);
   const who = m.sender_id === me ? t('chat.youPrefix') : c.kind !== 'direct' ? `${firstName(users.get(m.sender_id)?.name)}: ` : '';
-  const text = m.body ?? (m.file ? (isImage(m.file) ? `📷 ${t('chat.photo')}` : isAudio(m.file) ? `🎤 ${t('chat.voice')}${m.file.duration ? ` (${voiceClock(m.file.duration)})` : ''}` : `📎 ${m.file.name}`) : '');
+  const text = m.body ?? (m.file ? (isImage(m.file) ? t('chat.photo') : isAudio(m.file) ? `${t('chat.voice')}${m.file.duration ? ` (${voiceClock(m.file.duration)})` : ''}` : m.file.name) : '');
   return who + text.replace(/\s+/g, ' ');
 }
 function listTime(iso: string, t: T, fmt: Formatters) {
@@ -118,8 +118,8 @@ export function ChatPage() {
     return (
       <div className="page narrow">
         <h1>{t('chat.title')}</h1>
-        <p className="note" style={{ marginTop: 14 }}>{t('chat.needServer')}</p>
-        <NavLink to="/people">{t('nav.people')} →</NavLink>
+        <p className="note">{t('chat.needServer')}</p>
+        <NavLink to="/people">{t('nav.people')}</NavLink>
       </div>
     );
   }
@@ -224,7 +224,7 @@ function ConversationView({ conv }: { conv: Conversation }) {
   const typingText = typingNow.length === 0 ? '' : typingNow.length === 1 ? t('chat.typing1', { name: firstName(users.get(typingNow[0])?.name) })
     : typingNow.length === 2 ? t('chat.typing2', { a: firstName(users.get(typingNow[0])?.name), b: firstName(users.get(typingNow[1])?.name) }) : t('chat.typingMany');
   const subtitle = conv.kind === 'direct'
-    ? status ? `${t(`status.${status}`)}${status === 'offline' ? ` · ${lastSeen(chat.presence.get(other?.id ?? ''), t, fmt)}` : ''}${other?.status_note ? ` · ${other.status_note}` : ''}` : ''
+    ? status ? `${t(`status.${status}`)}${status === 'offline' ? `, ${lastSeen(chat.presence.get(other?.id ?? ''), t, fmt)}` : ''}${other?.status_note ? `, ${other.status_note}` : ''}` : ''
     : conv.kind === 'clinic' ? t('chat.clinicChannelSub') : t('chat.members', { n: conv.members.length });
   const canCall = conv.kind === 'direct' && !!other && other.id !== me;
 
@@ -375,10 +375,10 @@ function MessageItem({ m, conv, users, mine, grouped, onPerson, onMedia, seen, s
   const [tools, setTools] = useState(false);
   const pending = !!m.status;
   const gone = !!m.deleted_at;
-  const fullTime = `${fmt.date(m.created_at)} · ${fmt.time(m.created_at)}`;
+  const fullTime = `${fmt.date(m.created_at)}, ${fmt.time(m.created_at)}`;
 
   const receipt = pending ? (m.status === 'failed'
-    ? <span className="rcpt failed">{t('chat.failed')} · <button className="linkbtn" onClick={() => retry(m)}>{t('chat.retry')}</button></span>
+    ? <span className="rcpt failed">{t('chat.failed')}, <button className="linkbtn" onClick={() => retry(m)}>{t('chat.retry')}</button></span>
     : <span className="rcpt" title={t('chat.sending')}><Icon name="clock" /></span>)
     : mine && !gone ? <span className={`rcpt ${seen ? 'seen' : ''}`} title={seen ? (conv.kind === 'direct' ? t('chat.seen') : t('chat.seenBy', { n: seenCount })) : t('chat.sent')}><Icon name={seen ? 'eye' : 'check'} /></span> : null;
 
@@ -703,7 +703,7 @@ function NewChatDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" disabled={!ids.length || busy} onClick={() => void start()}>{t('chat.start')}</button></>}
     >
-      <p className="small muted" style={{ marginTop: 0 }}>{t('chat.pickHint')}</p>
+      <p className="small muted">{t('chat.pickHint')}</p>
       <PeoplePicker selected={ids} onChange={setIds} />
       {ids.length > 1 && (
         <Field label={t('chat.groupName')} hint={t('chat.groupNameHint')} optional className="group-name">
@@ -751,7 +751,7 @@ function GroupDetails({ conv, users, onClose, onPerson }: { conv: Conversation; 
           : (
             <ul className="list">
               {members.map((u) => (
-                <li key={u.id} className="link" onClick={() => onPerson(u.id)}>
+                <li key={u.id} className="link" {...rowProps(() => onPerson(u.id))}>
                   <PersonAvatar user={u} size="sm" status={shownStatus(u, chat.presence.get(u.id))} />
                   <div className="main-col"><b>{u.name}</b> {u.id === user?.id && <span className="muted small">{t('people.you')}</span>}<div className="sub">{u.job_title || t(`roles.${u.role}`)}</div></div>
                 </li>

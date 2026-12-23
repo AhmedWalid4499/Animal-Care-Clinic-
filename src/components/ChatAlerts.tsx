@@ -31,7 +31,7 @@ export function CallPanel() {
   const label = s.phase === 'incoming' ? (owner ? t('call.ownerCalling', { name }) : t('call.isCalling', { name }))
     : s.phase === 'outgoing' ? (s.ringing ? t('call.ringing') : t('call.calling'))
       : s.phase === 'connecting' ? t('call.connecting')
-        : s.phase === 'active' ? `${duration((now - (s.connectedAt ?? now)) / 1000)}${s.muted ? ` · ${t('call.mute')}` : ''}`
+        : s.phase === 'active' ? `${duration((now - (s.connectedAt ?? now)) / 1000)}${s.muted ? `, ${t('call.mute')}` : ''}`
           : t(`call.end.${s.reason ?? 'ended'}`, { name });
   const openOwner = () => owner && nav(`/owners/${owner.owner_id}`);
   const openChat = () => {
@@ -44,7 +44,7 @@ export function CallPanel() {
       <div className="call-who">
         {(s.phase === 'incoming' || owner) && <span className="call-kicker">{owner ? t('call.customerCall') : t('call.incoming')}</span>}
         <b>{name}</b>
-        {owner && owner.pets.length > 0 && <span className="call-pets">🐾 {owner.pets.join('، ')}</span>}
+        {owner && owner.pets.length > 0 && <span className="call-pets"><Icon name="paw" /> {owner.pets.join('، ')}</span>}
         <span className={`call-label ${s.phase === 'active' ? 'num' : ''}`}>{label}</span>
       </div>
       <div className="call-actions">
@@ -87,7 +87,7 @@ export function ChatAnnouncer() {
         // "Sara mentioned you · Surgery team" when it @-mentions me (or everyone).
         const sender = users.get(m.sender_id)?.name ?? '';
         const who = mentionsMe(m, user.id) ? t('chat.mentionedYou', { name: sender }) : sender || t('chat.notifyTitle');
-        const title = c.kind === 'direct' ? who : `${who} · ${conversationTitle(c, users, user.id, t)}`;
+        const title = c.kind === 'direct' ? who : `${who}, ${conversationTitle(c, users, user.id, t)}`;
         const body = messagePreview(m, { ...c, kind: 'direct' }, users, user.id, t);
         const front = await platform.isForeground();
         if (front || !isDesktop) {

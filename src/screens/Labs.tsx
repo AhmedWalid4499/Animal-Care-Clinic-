@@ -52,8 +52,8 @@ export function LabsTab({ petId }: { petId: string }) {
 
   return (
     <>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <p className="muted small spacer" style={{ margin: 0 }}>{t('labs.hint')}</p>
+      <div className="row">
+        <p className="muted small spacer">{t('labs.hint')}</p>
         {canVisit && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" /> {t('labs.add')}</button>}
       </div>
       {trend && <LabTrend name={trend} points={series} onClose={() => setTrend(null)} />}
@@ -61,7 +61,7 @@ export function LabsTab({ petId }: { petId: string }) {
       {groups.map((g) => (
         <section key={g.key} className="section lab-group">
           <header>
-            <h2>{fmt.date(g.taken_at)}{g.panel ? ` · ${g.panel}` : ''} <span className="count">{g.rows.length}</span></h2>
+            <h2>{fmt.date(g.taken_at)}{g.panel ? `, ${g.panel}` : ''} <span className="count">{g.rows.length}</span></h2>
             <button type="button" className="btn ghost sm lab-print" onClick={() => nav(`/pets/${petId}/labs/${g.taken_at}`)}><Icon name="print" /> {t('docs.labPrint')}</button>
           </header>
           <table className="t compact labs">
@@ -91,7 +91,7 @@ export function LabsTab({ petId }: { petId: string }) {
             const lab = labOf(fromLab.user_id);
             return (
               <p className="small lab-source">
-                🧪 {t('labs.fromLab', { lab: lab?.lab_name || t('labs.theLab'), name: lab?.name ?? '—' })}{' '}
+                <Icon name="flask" /> {t('labs.fromLab', { lab: lab?.lab_name || t('labs.theLab'), name: lab?.name ?? '—' })}{' '}
                 <button type="button" className="btn ghost sm" onClick={() => void openReport(fromLab.attachment_id!)}>
                   <Icon name="file" /> {opening === fromLab.attachment_id ? '…' : t('labs.openReport')}
                 </button>

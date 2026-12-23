@@ -52,7 +52,7 @@ No download: the Chromebook uses the clinic server's web app, installed from Chr
 
 Every merge to `main` publishes a new version to [Releases](https://github.com/AhmedWalid4499/Animal-Care-Clinic-/releases) (`.github/workflows/release.yml`, version `0.1.<run number>`). Installed apps on Windows and Mac pick it up by themselves:
 
-- With **Settings → Data & backup → Updates → Update automatically** on (the default), the app checks when it opens and every 4 hours, then downloads the update in the background.
+- With **Settings → App updates → Update automatically** on (the default), the app checks when it opens and every 4 hours, then downloads the update in the background.
 - When the update is ready, a bar at the top says so: **Restart and update** now, or **Later**. With Later, it installs the next time the app is closed.
 - **Check for updates now** works whether or not automatic updates are on.
 - Clinic data is never replaced: it lives outside the app (see the folders above). As a precaution, a copy `backups/clinic-before-update-<old>-to-<new>.sqlite` is taken before every update (the last 5 are kept).
@@ -85,7 +85,7 @@ npm run dist:win       # on Windows (or CI): installer + portable exe in release
 npm run dist:mac       # on a Mac (or CI): universal dmg in release/ (ad-hoc signed, not notarized)
 ```
 
-The Mac build has to run on macOS (DMG tools and `codesign` exist only there); CI uses `macos-latest`.
+The Mac build has to run on macOS (DMG tools and `codesign` exist only there); CI uses `macos-26-intel` (the app is still universal; the smoke test there starts its Intel half).
 
 On Linux, building the Windows installer needs Wine 32-bit (`wine32:i386`). Add `-c.win.signAndEditExecutable=false` when the exe icon/metadata step fails under Wine. CI (`.github/workflows/windows.yml`) builds on `windows-latest` and smoke-tests the exe.
 

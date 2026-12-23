@@ -11,7 +11,7 @@ import {
   type EyePart, type EyeSide,
 } from '../lib/vision';
 import { FindingsList, HoverCard, Inspector, useChart, useHover, type ChartState, type Look, type PartInfo } from './ChartKit';
-import { Badge } from './ui';
+import { Badge, Icon } from './ui';
 
 const VW = 320;
 const VH = 220;
@@ -257,7 +257,7 @@ export function VisionTab({ pet }: { pet: PetRow }) {
     if (p === 'EYES') return t('vision.general');
     const [side, part] = parse(p);
     if (!part || !(EYE_PARTS as readonly string[]).includes(part)) return null;
-    return `${t(`vision.part.${part}`)} · ${t(`vision.short${side}`)}`;
+    return `${t(`vision.part.${part}`)}, ${t(`vision.short${side}`)}`;
   };
   const condLabel = (_p: string, c: string) => t(`eyeCond.${c}`);
   const info = (p: string | null): PartInfo | null => {
@@ -290,12 +290,12 @@ export function VisionTab({ pet }: { pet: PetRow }) {
     <div className="clin-chart">
       <div className="row clin-head">
         <p className={`note ${stage === 'SENIOR' || stage === 'UNKNOWN' ? 'warn' : ''}`} style={{ margin: 0, flex: 1, minWidth: 220 }}>
-          {age && <b>{t('dental.age', { age: t('pets.ageValue', { y: age.years, m: age.months }) })} · </b>}
+          {age && <b>{t('dental.age', { age: t('pets.ageValue', { y: age.years, m: age.months }) })}, </b>}
           {pet.eye_color ? t('vision.colour', { c: colourName }) : t('vision.colourNotSet', { c: colourName })}
-          {stageText && <> · {stageText}</>}
+          {stageText && <>, {stageText}</>}
         </p>
       </div>
-      <p className="faint small" style={{ margin: '8px 0 0' }}>{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
+      <p className="faint small">{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
       <div className="clin-grid">
         <div>
           <div className="clin-stage eyes" ref={hover.wrap} onPointerLeave={hover.clear}>
@@ -315,7 +315,7 @@ export function VisionTab({ pet }: { pet: PetRow }) {
                       <li key={p}>
                         <button type="button" className={sel === k ? 'on' : ''} onClick={() => state.select(k)} {...hover.bind(k)}>
                           <span>{t(`vision.part.${p}`)}</span>
-                          {l.conditions.length ? <Badge kind="warn">{l.conditions.map((c) => t(`eyeCond.${c}`)).join(', ')}</Badge> : l.notes ? <span className="faint">✎</span> : null}
+                          {l.conditions.length ? <Badge kind="warn">{l.conditions.map((c) => t(`eyeCond.${c}`)).join(', ')}</Badge> : l.notes ? <span className="faint"><Icon name="edit" /></span> : null}
                         </button>
                       </li>
                     );
@@ -346,8 +346,8 @@ export function VisionTab({ pet }: { pet: PetRow }) {
             naturalHex={sel ? eyeHex(colour, parse(sel)[0]) : undefined}
             empty={t('vision.pick')}
           />
-          <button type="button" className={`btn ghost sm ${sel === 'EYES' ? 'on' : ''}`} style={{ marginTop: 8 }} onClick={() => state.select('EYES')}>
-            ✎ {t('vision.general')}
+          <button type="button" className={`btn ghost sm ${sel === 'EYES' ? 'on' : ''}`} onClick={() => state.select('EYES')}>
+            <Icon name="edit" /> {t('vision.general')}
           </button>
         </div>
       </div>

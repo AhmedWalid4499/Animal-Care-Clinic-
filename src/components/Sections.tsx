@@ -3,7 +3,6 @@
 // this row of links on top moves between them.
 import { NavLink } from 'react-router-dom';
 import { useApp } from '../lib/app';
-import { PageHead } from './Layout';
 import { DrugsTab, TemplatesTab } from '../screens/SettingsClinical';
 import { PricesTab, VaccinesTab } from '../screens/Settings';
 
@@ -43,43 +42,35 @@ export function StockTabs() {
 }
 
 export function PricesPage() {
-  const { t } = useApp();
   return (
     <div className="page">
       <PricingTabs />
-      <PageHead title={t('settings.prices')} />
       <PricesTab />
     </div>
   );
 }
 
 export function VaccinesPage() {
-  const { t } = useApp();
   return (
     <div className="page">
       <StockTabs />
-      <PageHead title={t('settings.vaccines')} />
       <VaccinesTab />
     </div>
   );
 }
 
 export function DrugsPage() {
-  const { t } = useApp();
   return (
     <div className="page">
       <StockTabs />
-      <PageHead title={t('settings.drugs')} />
       <DrugsTab />
     </div>
   );
 }
 
 export function TemplatesPage() {
-  const { t } = useApp();
   return (
     <div className="page">
-      <PageHead title={t('settings.templates')} />
       <TemplatesTab />
     </div>
   );

@@ -61,6 +61,11 @@ export interface Formatters {
   dateTime: (v: string | null | undefined) => string;
   time: (v: string) => string;
   weekday: (v: string) => string;
+  /** Full weekday and date, for page titles. */
+  longDay: (v: string) => string;
+  month: (v: string) => string;
+  /** One-letter weekday for the small calendar. */
+  dayLetter: (v: string) => string;
   money: (piastres: number) => string;
   num: (n: number, digits?: number) => string;
 }
@@ -70,13 +75,20 @@ function makeFormatters(locale: Locale): Formatters {
   const d = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', year: 'numeric' });
   const tm = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
   const wd = new Intl.DateTimeFormat(tag, { weekday: 'short', day: 'numeric', month: 'short' });
+  const ld = new Intl.DateTimeFormat(tag, { weekday: 'long', day: 'numeric', month: 'long' });
+  const mo = new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric' });
+  const dl = new Intl.DateTimeFormat(tag, { weekday: 'narrow' });
+  const comma = locale === 'ar' ? '، ' : ', ';
   const money = new Intl.NumberFormat(tag, { style: 'currency', currency: 'EGP', minimumFractionDigits: 2 });
   const toDate = (v: string) => (v.length === 10 ? new Date(`${v}T00:00:00`) : new Date(v));
   return {
     date: (v) => (v ? d.format(toDate(v)) : '—'),
-    dateTime: (v) => (v ? `${d.format(toDate(v))} · ${tm.format(toDate(v))}` : '—'),
+    dateTime: (v) => (v ? `${d.format(toDate(v))}${comma}${tm.format(toDate(v))}` : '—'),
     time: (v) => tm.format(new Date(v)),
     weekday: (v) => wd.format(toDate(v)),
+    longDay: (v) => ld.format(toDate(v)),
+    month: (v) => mo.format(toDate(v)),
+    dayLetter: (v) => dl.format(toDate(v)),
     money: (p) => money.format((p || 0) / 100),
     num: (n, digits = 1) => new Intl.NumberFormat(tag, { maximumFractionDigits: digits }).format(n),
   };
@@ -132,7 +144,7 @@ export function AppProvider({ children, defaultLocale }: { children: ReactNode; 
   useEffect(() => {
     if (!roleNote) return;
     const id = Date.now() + Math.random();
-    setToasts((x) => [...x, { id, msg: t('settings.roleChangedYou', { role: roleNote.split(',').map((r) => t(`roles.${r}`)).join(' · ') }) }]);
+    setToasts((x) => [...x, { id, msg: t('settings.roleChangedYou', { role: roleNote.split(',').map((r) => t(`roles.${r}`)).join(', ') }) }]);
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 4000);
     setRoleNote(null);
   }, [roleNote, t]);
@@ -161,7 +173,7 @@ export function AppProvider({ children, defaultLocale }: { children: ReactNode; 
       },
       toast: (msg) => {
         const id = Date.now() + Math.random();
-        setToasts((x) => [...x, { id, msg }]);
+        setToasts((x) => [...x.filter((y) => y.msg !== msg), { id, msg }]); // the same message twice is one toast
         setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 2600);
       },
       fmt: makeFormatters(locale),

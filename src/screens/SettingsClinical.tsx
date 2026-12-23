@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { listDrugs, listTemplates, saveDrug, saveTemplate, setDrugCount, templateRx, type DrugInput } from '../db/repo';
-import { Badge, Dialog, Field, Icon } from '../components/ui';
+import { Badge, Dialog, Field, Icon, rowProps } from '../components/ui';
+import { PageHead } from '../components/Layout';
 import { DRUG_UNITS, SPECIES, type Drug, type DrugUnit, type TemplateRx, type TreatmentTemplate } from '../db/types';
 
 const n = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
@@ -16,10 +17,10 @@ export function DrugsTab() {
   const [count, setCount] = useState<Drug | null>(null);
   return (
     <>
-      <p className="note warn">{t('drugs.safety')}</p>
-      <div className="row end" style={{ marginBottom: 10 }}>
+      <PageHead title={t('settings.drugs')}>
         <button className="btn primary" onClick={() => setEdit({ name: '', unit: 'ml', is_active: 1 })}><Icon name="plus" /> {t('drugs.add')}</button>
-      </div>
+      </PageHead>
+      <p className="note warn">{t('drugs.safety')}</p>
       <div className="tablewrap">
         <table className="t">
           <thead>
@@ -28,8 +29,8 @@ export function DrugsTab() {
           <tbody>
             {rows.length === 0 && <tr><td colSpan={7} className="muted">{t('drugs.empty')}</td></tr>}
             {rows.map((d) => (
-              <tr key={d.id} className={`link ${d.is_active ? '' : 'greyed'}`} onClick={() => setEdit(d)}>
-                <td><b>{d.name}</b>{d.frequency ? <span className="muted small"> · {d.frequency}</span> : null}</td>
+              <tr key={d.id} className={`link ${d.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(d))}>
+                <td><b>{d.name}</b>{d.frequency ? <span className="muted small"> {d.frequency}</span> : null}</td>
                 <td className="r num">{fmt.num(d.dose_mg_kg, 3)}</td>
                 <td className="r num">{d.unit === 'mg' || !d.concentration ? '—' : t('drugs.per', { mg: fmt.num(d.concentration, 3), unit: t(`drugs.unit.${d.unit}`) })}</td>
                 <td className="r num">{d.max_mg ? fmt.num(d.max_mg, 1) : '—'}</td>
@@ -140,13 +141,13 @@ function DrugCountDialog({ drug, onClose }: { drug: Drug; onClose: () => void })
   const v = n(qty);
   return (
     <Dialog
-      title={`${t('drugs.countBtn')} · ${drug.name}`}
+      title={`${t('drugs.countBtn')}, ${drug.name}`}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={v != null && (!Number.isFinite(v) || v < 0)} onClick={() => { setDrugCount(drug.id, v); toast(t('app.saved')); onClose(); }}>{t('common.save')}</button></>}
     >
       <Field label={t('drugs.howMany')} hint={drug.stock_unit ? t('drugs.inUnit', { unit: drug.stock_unit }) : t('drugs.howManyHint')}>
-        <div className="row" style={{ flexWrap: 'nowrap' }}>
+        <div className="row">
           <button type="button" className="btn" aria-label="−" onClick={() => setQty(String(Math.max(0, (n(qty) ?? 0) - 1)))}>−</button>
           <input type="number" step="any" min="0" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus style={{ textAlign: 'center' }} />
           <button type="button" className="btn" aria-label="+" onClick={() => setQty(String((n(qty) ?? 0) + 1))}>+</button>
@@ -163,17 +164,16 @@ export function TemplatesTab() {
   const [edit, setEdit] = useState<Partial<TreatmentTemplate> | null>(null);
   return (
     <>
-      <p className="muted small">{t('templates.hint')}</p>
-      <div className="row end" style={{ marginBottom: 10 }}>
+      <PageHead title={t('settings.templates')} sub={t('templates.hint')}>
         <button className="btn primary" onClick={() => setEdit({ name: '', is_active: 1 })}><Icon name="plus" /> {t('templates.add')}</button>
-      </div>
+      </PageHead>
       <div className="tablewrap">
         <table className="t">
           <thead><tr><th>{t('templates.name')}</th><th>{t('visits.diagnosis')}</th><th>{t('visits.prescriptions')}</th><th>{t('common.status')}</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={5} className="muted">{t('templates.empty')}</td></tr>}
             {rows.map((tpl) => (
-              <tr key={tpl.id} className={`link ${tpl.is_active ? '' : 'greyed'}`} onClick={() => setEdit(tpl)}>
+              <tr key={tpl.id} className={`link ${tpl.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(tpl))}>
                 <td><b>{tpl.name}</b></td>
                 <td>{tpl.diagnosis || '—'}</td>
                 <td>{templateRx(tpl).map((r) => r.drug).join(', ') || '—'}</td>
@@ -218,8 +218,8 @@ export function TemplateDialog({ item, onClose }: { item: Partial<TreatmentTempl
         <Field label={t('visits.diagnosis')} className="span2" optional><input type="text" value={f.diagnosis} onChange={(e) => setF({ ...f, diagnosis: e.target.value })} /></Field>
         <Field label={t('visits.treatment')} className="span2" optional><textarea value={f.treatment_notes} onChange={(e) => setF({ ...f, treatment_notes: e.target.value })} /></Field>
       </div>
-      <div className="row" style={{ margin: '12px 0 4px' }}>
-        <h3 className="spacer" style={{ margin: 0 }}>💊 {t('visits.prescriptions')}</h3>
+      <div className="row">
+        <h3 className="spacer"><Icon name="pill" /> {t('visits.prescriptions')}</h3>
         <button type="button" className="btn sm" onClick={() => setF({ ...f, rx: [...f.rx, { ...emptyRx }] })}><Icon name="plus" /> {t('visits.addPrescription')}</button>
       </div>
       <p className="muted small">{t('templates.doseHint')}</p>
@@ -234,7 +234,7 @@ export function TemplateDialog({ item, onClose }: { item: Partial<TreatmentTempl
           <button type="button" className="btn ghost sm" aria-label={t('common.remove')} onClick={() => setF({ ...f, rx: f.rx.filter((_, j) => j !== i) })}><Icon name="x" /></button>
         </div>
       ))}
-      <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> {t('common.active')}</label>
+      <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> {t('common.active')}</label>
     </Dialog>
   );
 }

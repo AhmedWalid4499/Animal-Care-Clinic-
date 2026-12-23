@@ -34,7 +34,7 @@ export function VaccinationCertificate() {
   if (!pet) return null;
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <button className="btn primary" onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
         <SavePdfButton owner={pet.owner_name} pet={pet.name} doc={t('certificate.title')} />
@@ -53,12 +53,12 @@ export function VaccinationCertificate() {
           <table className="facts-table">
             <tbody>
               <tr><td><Bi k="certificate.petName" /></td><td><b>{pet.name}</b></td></tr>
-              <tr><td><Bi k="pets.species" /></td><td>{both(`species.${pet.species}`)}{pet.breed ? <> · {pet.breed}</> : null}</td></tr>
-              <tr><td><Bi k="pets.sex" /></td><td>{both(`sex.${pet.sex}`)}{pet.is_neutered ? <> · {both('pets.neutered')}</> : null}</td></tr>
+              <tr><td><Bi k="pets.species" /></td><td>{both(`species.${pet.species}`)}{pet.breed ? <>, {pet.breed}</> : null}</td></tr>
+              <tr><td><Bi k="pets.sex" /></td><td>{both(`sex.${pet.sex}`)}{pet.is_neutered ? <>, {both('pets.neutered')}</> : null}</td></tr>
               <tr><td><Bi k="pets.dob" /></td><td>{intlDate(pet.date_of_birth)}{pet.date_of_birth && pet.dob_is_estimate ? <> ({both('pets.dobEstimate')})</> : null}</td></tr>
               {pet.color && <tr><td><Bi k="pets.color" /></td><td>{pet.color}</td></tr>}
               <tr><td><Bi k="pets.microchip" /></td><td className="ltr">{pet.microchip_no || '—'}</td></tr>
-              <tr><td><Bi k="certificate.owner" /></td><td>{pet.owner_name} · <span className="ltr">{pet.owner_phone}</span>{shownCode(pet.owner_code) ? <> · <span className="ltr">{pet.owner_code}</span></> : null}</td></tr>
+              <tr><td><Bi k="certificate.owner" /></td><td>{pet.owner_name}, <span className="ltr">{pet.owner_phone}</span>{shownCode(pet.owner_code) ? <>, <span className="ltr">{pet.owner_code}</span></> : null}</td></tr>
             </tbody>
           </table>
           <h3 style={{ margin: '12px 0 4px' }}><Bi k="petRecord.vaccinations" /></h3>

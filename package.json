@@ -125,6 +125,7 @@
     "bcryptjs": "2.4.3",
     "electron-updater": "6.3.9",
     "fflate": "0.8.2",
+    "lucide-react": "0.460.0",
     "pdfjs-dist": "5.4.394",
     "pg": "8.13.1",
     "qrcode-generator": "2.0.4",

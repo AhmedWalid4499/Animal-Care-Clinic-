@@ -48,13 +48,13 @@ export function ForcedPasswordChange() {
   if (!user) return null;
   return (
     <div className="login">
-      <div className="pane" style={{ gridColumn: '1 / -1' }}>
+      <div className="login-card">
         <div className="password-pane">
           <h1>{t('password.title')}</h1>
           <p className="muted">{t('password.sub')}</p>
-          <p className="small"><b>{user.name}</b> · <span className="ltr">{user.email}</span></p>
+          <p className="small"><b><bdi>{user.name}</bdi></b> <span className="ltr">{user.email}</span></p>
           <PasswordFields user={user} submitLabel={t('password.save')} onSaved={(u) => { toast(t('password.changed')); setUser(u); }} />
-          <button type="button" className="linkbtn" style={{ marginTop: 14 }} onClick={() => { signOutSync(); setUser(null); }}>{t('app.logout')}</button>
+          <button type="button" className="linkbtn" onClick={() => { signOutSync(); setUser(null); }}>{t('app.logout')}</button>
         </div>
       </div>
     </div>
@@ -79,7 +79,7 @@ export function InviteDialog({ person, password, onClose, message }: { person: P
   const settings = useQuery(getSettings);
   const clinic = locale === 'ar' ? settings.name_ar : settings.name_en;
   const server = publicBase();
-  const vars = { name: person.name, role: userRoles(person).map((r) => t(`roles.${r}`)).join(' · '), clinic, email: person.email, password, server: server ?? '', download: server && __CLOUD__ ? server : DOWNLOAD_URL };
+  const vars = { name: person.name, role: userRoles(person).map((r) => t(`roles.${r}`)).join(', '), clinic, email: person.email, password, server: server ?? '', download: server && __CLOUD__ ? server : DOWNLOAD_URL };
   const text = message ?? t(server ? 'invite.text' : 'invite.textNoServer', vars);
   const copy = async () => {
     try {
@@ -97,7 +97,7 @@ export function InviteDialog({ person, password, onClose, message }: { person: P
         <>
           <button className="btn" onClick={() => void copy()}>{t('invite.copy')}</button>
           <button className="btn" onClick={() => platform.openExternal(`mailto:${encodeURIComponent(person.email)}?subject=${encodeURIComponent(t('invite.subject', { clinic }))}&body=${encodeURIComponent(text)}`)}>
-            ✉ {t('invite.email')}
+            <Icon name="mail" /> {t('invite.email')}
           </button>
           <button className="btn primary" onClick={() => platform.openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`)}>
             <Icon name="chat" /> {t('invite.whatsapp')}
@@ -105,7 +105,7 @@ export function InviteDialog({ person, password, onClose, message }: { person: P
         </>
       }
     >
-      <p className="muted" style={{ marginTop: 0 }}>{t('invite.sub', { name: person.name })}</p>
+      <p className="muted">{t('invite.sub', { name: person.name })}</p>
       <div className="temp-pw">
         <span className="muted small">{t('settings.tempPassword')}</span>
         <b className="ltr">{password}</b>

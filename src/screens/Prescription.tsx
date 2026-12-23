@@ -44,7 +44,7 @@ export function PrescriptionPrint() {
 
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <div className="seg" role="group" aria-label={t('rxSheet.language')}>
           <button type="button" className={lang === 'ar' ? 'on' : ''} onClick={() => setLang('ar')}>العربية</button>
@@ -92,7 +92,7 @@ export function PrescriptionPrint() {
             </tbody>
           </table>
           {visit.treatment_notes && <p className="small" style={{ marginTop: 10 }}>{visit.treatment_notes}</p>}
-          {visit.follow_up_at && <p className="rx-next">↻ {L('rxSheet.next', { date: dateIn(lang, visit.follow_up_at) })}</p>}
+          {visit.follow_up_at && <p className="rx-next"><Icon name="calendar" /> {L('rxSheet.next', { date: dateIn(lang, visit.follow_up_at) })}</p>}
           <div className="rx-sign"><div className="line" />{L('certificate.signature')}</div>
           <div className="foot">{L('rxSheet.foot')}</div>
           <SheetAddress address={settings.address} />
@@ -130,7 +130,7 @@ export function TemplatePrint() {
   const today = new Date().toISOString();
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <div className="seg" role="group" aria-label={t('rxSheet.language')}>
           <button type="button" className={lang === 'ar' ? 'on' : ''} onClick={() => setLang('ar')}>العربية</button>

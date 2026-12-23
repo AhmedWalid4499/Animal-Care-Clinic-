@@ -79,7 +79,7 @@ The desktop app needs version 0.1.6 or later, which installs itself through auto
 
 **How to use videos** (Admin uploads them in the app's **How to use** tab) are kept on the volume in `/data/videos`, not in these backups: they are large, the Admin has the originals, and every laptop keeps a copy and sends it back after a restore. Keep an eye on the volume size (Railway → volume → **Metrics**) and grow it if the videos need more room. The largest video accepted is 1 GB; to change it, add the variable `MAX_VIDEO_MB` (e.g. `2048`).
 
-The app shows the state in **Settings → Data & backup → Clinic server backup**: last backup, whether it is kept off-site, and whether files are on the volume. **Back up now** and **Download a copy** are there too (Admin only).
+The app shows the state in **Settings → Clinic server → Clinic server backup**: last backup, whether it is kept off-site, and whether files are on the volume. **Back up now** and **Download a copy** are there too (Admin only).
 
 ### Set up the off-site bucket (Cloudflare R2, about 10 minutes, once)
 
@@ -94,7 +94,7 @@ The app shows the state in **Settings → Data & backup → Clinic server backup
    BACKUP_S3_SECRET=<Secret Access Key>
    ```
    (`BACKUP_S3_REGION` is `auto` for R2 and can be left out.)
-5. When the deployment is **Active**: in the app, **Settings → Data & backup → Back up now**. It should say **Kept off-site: Yes, in the backup bucket**. In Cloudflare the bucket now holds `db/backup-<date>.json.gz` and a `files/` folder.
+5. When the deployment is **Active**: in the app, **Settings → Clinic server → Back up now**. It should say **Kept off-site: Yes, in the backup bucket**. In Cloudflare the bucket now holds `db/backup-<date>.json.gz` and a `files/` folder.
 
 ### Restore after a disaster (database or volume lost)
 

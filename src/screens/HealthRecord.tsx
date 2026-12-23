@@ -60,7 +60,7 @@ export function HealthRecordPrint() {
   // Three boxes per vaccine (two when the list is long, so it still fits the inside of the sheet), and two spare.
   const slots = vaccines.length > 4 ? 2 : 3;
   const vaccineBoxes = [...vaccines.map((v) => ({ key: v.id, name: v.name, done: blank ? [] : given.filter((g) => g.vaccine_type_id === v.id) })), { key: 'o1', name: '', done: [] as VaccinationRow[] }, { key: 'o2', name: '', done: [] as VaccinationRow[] }];
-  const alerts = [...(pet.alert_flags ?? '').split(',').filter(Boolean).map((f) => t(`alerts.flag.${f}`)), pet.alert_note].filter(Boolean).join(' · ');
+  const alerts = [...(pet.alert_flags ?? '').split(',').filter(Boolean).map((f) => t(`alerts.flag.${f}`)), pet.alert_note].filter(Boolean).join(', ');
 
   return (
     <div className="page">
@@ -92,7 +92,7 @@ export function HealthRecordPrint() {
               <Field k="healthRecord.implanted" />
             </Box>
             <Box title="healthRecord.vet">
-              <Field k="healthRecord.clinic" value={<>{s.name_en} · <span dir="rtl" lang="ar">{s.name_ar}</span></>} />
+              <Field k="healthRecord.clinic" value={<>{s.name_en}, <span dir="rtl" lang="ar">{s.name_ar}</span></>} />
               <Field k="healthRecord.phone" value={<span className="ltr">{s.phone}</span>} />
               <Field k="healthRecord.address" value={<span dir="auto">{s.address}</span>} />
             </Box>
@@ -109,8 +109,8 @@ export function HealthRecordPrint() {
             <p className="hr-keep"><Bi k="healthRecord.keep" /></p>
             <Box title="healthRecord.petInfo">
               <Field k="pets.name" value={<b>{show(pet.name)}</b>} />
-              <Field k="pets.species" value={blank ? '' : <><Bi k={`species.${pet.species}`} />{pet.breed ? ` · ${pet.breed}` : ''}</>} />
-              <Field k="pets.sex" value={blank ? '' : <><Bi k={`sex.${pet.sex}`} />{pet.is_neutered ? <> · <Bi k="pets.neutered" /></> : null}</>} />
+              <Field k="pets.species" value={blank ? '' : <><Bi k={`species.${pet.species}`} />{pet.breed ? `, ${pet.breed}` : ''}</>} />
+              <Field k="pets.sex" value={blank ? '' : <><Bi k={`sex.${pet.sex}`} />{pet.is_neutered ? <>, <Bi k="pets.neutered" /></> : null}</>} />
               <Field k="pets.dob" value={blank || !pet.date_of_birth ? '' : intlDate(pet.date_of_birth)} />
               <Field k="pets.color" value={show(pet.color)} />
             </Box>
@@ -122,7 +122,7 @@ export function HealthRecordPrint() {
             </Box>
             <div className="hr-clinic">
               <span className="hr-qr" dir="ltr"><QrCode text={clinicPageUrl()} size={52} label={t('clinicPage.qrLabel')} /></span>
-              <div><b>{s.name_en}</b> · <span className="ltr">{s.phone}</span><div dir="auto">{s.address}</div></div>
+              <div><b>{s.name_en}</b>, <span className="ltr">{s.phone}</span><div dir="auto">{s.address}</div></div>
             </div>
           </div>
         </div>

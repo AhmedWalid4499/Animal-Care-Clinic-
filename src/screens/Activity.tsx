@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { ACTIVITY_GROUPS, activityLog, listUsers, type ActivityRow } from '../db/repo';
 import { addDays, startOfDayIso, today } from '../lib/dates';
-import { Dialog, Field } from '../components/ui';
+import { Dialog, Field, rowProps, Section } from '../components/ui';
 
 const PAGE = 200;
 // Columns not worth showing in a change list.
@@ -20,7 +20,7 @@ const short = (v: unknown) => {
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
 };
 /** "field: old → new" for an update, "field: value" for a new record. */
-function changes(row: ActivityRow, money: (p: number) => string): [string, string][] {
+function changes(row: ActivityRow, money: (p: number) => string, t: (k: string, v?: Record<string, string | number>) => string): [string, string][] {
   if (!row.diff) return [];
   const val = (k: string, v: unknown) => (MONEY.has(k) && typeof v === 'number' ? money(v) : short(v));
   let d: Record<string, unknown>;
@@ -28,7 +28,7 @@ function changes(row: ActivityRow, money: (p: number) => string): [string, strin
   return Object.entries(d)
     // Links to other records (…_id) are shown as the record's name in the Record column instead.
     .filter(([k, v]) => !HIDDEN.has(k) && !k.endsWith('_id') && v != null && v !== '')
-    .map(([k, v]) => [k.replaceAll('_', ' '), row.action === 'UPDATE' && Array.isArray(v) ? `${val(k, v[0])} → ${val(k, v[1])}` : val(k, v)]);
+    .map(([k, v]) => [k.replaceAll('_', ' '), row.action === 'UPDATE' && Array.isArray(v) ? t('activity.fromTo', { from: val(k, v[0]), to: val(k, v[1]) }) : val(k, v)]);
 }
 
 export function ActivityTab() {
@@ -50,7 +50,7 @@ export function ActivityTab() {
     r.pet_id ? `/pets/${r.pet_id}` : r.owner_id ? `/owners/${r.owner_id}` : r.invoice_id ? `/invoices/${r.invoice_id}` : r.table_name === 'stock_moves' ? '/stock' : null;
 
   return (
-    <>
+    <Section title={t('settings.activity')} icon="exam">
       <p className="muted small">{t('activity.hint')}</p>
       <div className="grid g4 activity-filters">
         <Field label={t('activity.person')}>
@@ -74,14 +74,14 @@ export function ActivityTab() {
           <tbody>
             {rows.length === 0 && <tr><td colSpan={5} className="muted">{t('activity.none')}</td></tr>}
             {rows.map((r) => {
-              const c = changes(r, fmt.money);
+              const c = changes(r, fmt.money, t);
               return (
-                <tr key={r.id} className="link" onClick={() => setOpen(r)}>
+                <tr key={r.id} className="link" {...rowProps(() => setOpen(r))}>
                   <td className="nowrap">{fmt.dateTime(r.at)}</td>
                   <td>{r.user_name ?? t('activity.system')}</td>
                   <td className={r.action === 'DELETE' ? 'neg' : ''}>{what(r)}</td>
                   <td>{r.action === 'LOGIN' ? '' : r.label ?? <span className="muted">{t('activity.gone')}</span>}</td>
-                  <td className="muted small">{c.slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(' · ')}{c.length > 2 ? ` · +${c.length - 2}` : ''}</td>
+                  <td className="muted small">{c.slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(', ')}{c.length > 2 ? `, +${c.length - 2}` : ''}</td>
                 </tr>
               );
             })}
@@ -103,15 +103,15 @@ export function ActivityTab() {
             <button className="btn primary" onClick={() => setOpen(null)}>{t('common.close')}</button>
           </>}
         >
-          <p className="muted small">{fmt.dateTime(open.at)} · {open.user_name ?? t('activity.system')}{open.label ? ` · ${open.label}` : ''}</p>
+          <p className="muted small">{fmt.dateTime(open.at)}, {open.user_name ?? t('activity.system')}{open.label ? `, ${open.label}` : ''}</p>
           <table className="t compact">
             <tbody>
-              {changes(open, fmt.money).map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td className="wrap">{v}</td></tr>)}
-              {changes(open, fmt.money).length === 0 && <tr><td className="muted">{t('activity.noDetails')}</td></tr>}
+              {changes(open, fmt.money, t).map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td className="wrap">{v}</td></tr>)}
+              {changes(open, fmt.money, t).length === 0 && <tr><td className="muted">{t('activity.noDetails')}</td></tr>}
             </tbody>
           </table>
         </Dialog>
       )}
-    </>
+    </Section>
   );
 }

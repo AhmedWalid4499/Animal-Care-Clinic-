@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
 import { useApp, useQuery } from '../lib/app';
@@ -11,7 +11,7 @@ import { exportBytes, restoreFrom } from '../db/core';
 import { EXPORT_TABLES } from '../db/schema';
 import { isDesktop, platform } from '../lib/platform';
 import { today } from '../lib/dates';
-import { Confirm, Dialog, Field, Icon, imageToDataUrl } from '../components/ui';
+import { Badge, Confirm, Dialog, Field, Icon, Meta, Section, imageToDataUrl, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { SyncPanel } from '../components/SyncBadge';
 import { ServerBackupPanel } from '../components/ServerBackup';
@@ -28,7 +28,7 @@ import { WhatsAppTab } from '../components/WhatsAppAuto';
 import { WEEK_ORDER, DEFAULT_HOURS, anyOpenDay, clock, parseHours, span, stringifyHours, validDay, weekdayName, type DayHours, type WeekHours } from '../lib/hours';
 import { PRICE_CATEGORIES, ROLES, SPECIES, highestRole, userRoles, type ClinicSettings, type PriceItem, type Role, type User, type VaccineType } from '../db/types';
 
-type Tab = 'clinic' | 'hours' | 'updates' | 'users' | 'lab' | 'devices' | 'whatsapp' | 'activity' | 'data';
+type Tab = 'clinic' | 'hours' | 'updates' | 'users' | 'lab' | 'devices' | 'whatsapp' | 'activity' | 'data' | 'sync';
 // Moved out of Settings (7 Nov 2026): old links still land in the right place.
 const MOVED: Record<string, string> = { prices: '/prices', vaccines: '/stock/vaccines', drugs: '/stock/drugs', templates: '/templates' };
 
@@ -36,33 +36,50 @@ export function Settings() {
   const { t } = useApp();
   const desktopReady = useUpdateState()?.status === 'ready';
   const webReady = useWebUpdate().status === 'ready';
-  const updateReady = desktopReady || webReady;
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') as Tab) || 'clinic';
+  // On a phone the sections are one scrolling row: keep the open one in view.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [tab]);
   if (MOVED[tab]) return <Navigate to={MOVED[tab]} replace />;
+  const linked = !!serverUrl();
+  // Grouped by what you came to change: the clinic itself, who uses it, and the data behind it.
+  const groups: [string, ([Tab, string, string] | false)[]][] = [
+    ['gClinic', [['clinic', 'building', 'settings.clinicDetails'], ['hours', 'clock', 'settings.hours'], linked && ['whatsapp', 'chat', 'waAuto.tab']]],
+    ['gPeople', [['users', 'users', 'settings.users'], ['lab', 'flask', 'labAccounts.tab'], ['activity', 'exam', 'settings.activity']]],
+    ['gData', [['data', 'database', 'settings.data'], ['sync', 'cloud', 'settings.sync'], linked && ['devices', 'laptop', 'settings.devices'], (isDesktop || __CLOUD__) && ['updates', 'refresh', 'settings.updates']]],
+  ];
   return (
     <div className="page">
-      <PageHead title={t('settings.title')}>
-        {/* The How to use videos: in the sidebar on a computer; phones have no sidebar, so the way there is here. */}
-        <Link className="btn" to="/how-to"><Icon name="help" /> {t('nav.howto')}</Link>
-      </PageHead>
-      <div className="tabs" style={{ marginTop: -18, marginBottom: 18 }}>
-        {(['clinic', 'hours', ...(isDesktop || __CLOUD__ ? ['updates'] : []), 'users', 'lab', ...(serverUrl() ? ['devices', 'whatsapp'] : []), 'activity', 'data'] as Tab[]).map((k) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>
-            {k === 'whatsapp' ? t('waAuto.tab') : k === 'lab' ? t('labAccounts.tab') : t(`settings.${k}`)}{k === 'updates' && updateReady ? <span className="dot-badge" aria-label={t('updates.readyShort')} /> : null}
-          </button>
-        ))}
-      </div>
-      <div key={tab} className="tab-enter">
-        {tab === 'clinic' && <ClinicTab />}
-        {tab === 'hours' && <HoursTab />}
-        {tab === 'updates' && (__CLOUD__ ? <ThisDeviceSection /> : <UpdatesSection />)}
-        {tab === 'users' && <UsersTab />}
-        {tab === 'lab' && <LabAccountsTab />}
-        {tab === 'devices' && <DevicesTab />}
-        {tab === 'whatsapp' && <WhatsAppTab />}
-        {tab === 'activity' && <ActivityTab />}
-        {tab === 'data' && <DataTab />}
+      <PageHead title={t('settings.title')} />
+      <div className="settings">
+        <nav ref={navRef} className="settings-nav" aria-label={t('settings.title')}>
+          {groups.map(([g, tabs]) => (
+            <div key={g}>
+              <h2>{t(`settings.${g}`)}</h2>
+              {tabs.map((x) => x && (
+                <button key={x[0]} className={tab === x[0] ? 'on' : ''} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => setSp({ tab: x[0] }, { replace: true })}>
+                  <Icon name={x[1]} /> {t(x[2])}
+                  {x[0] === 'updates' && (desktopReady || webReady) && <span className="dot-badge" role="img" aria-label={t('updates.readyShort')} />}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div key={tab} className="tab-enter stack">
+          {tab === 'clinic' && <ClinicTab />}
+          {tab === 'hours' && <HoursTab />}
+          {tab === 'updates' && (__CLOUD__ ? <ThisDeviceSection /> : <UpdatesSection />)}
+          {tab === 'users' && <UsersTab />}
+          {tab === 'lab' && <LabAccountsTab />}
+          {tab === 'devices' && <DevicesTab />}
+          {tab === 'whatsapp' && <WhatsAppTab />}
+          {tab === 'activity' && <ActivityTab />}
+          {tab === 'data' && <DataTab />}
+          {tab === 'sync' && <><SyncPanel /><ServerBackupPanel /></>}
+        </div>
       </div>
     </div>
   );
@@ -76,15 +93,17 @@ function ClinicTab() {
   return (
     <>
     <form
-      style={{ maxWidth: 720 }}
+      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
         saveSettings({ name_en: f.name_en, name_ar: f.name_ar, logo_url: f.logo_url, phone: f.phone, whatsapp: f.whatsapp, address: f.address, receipt_footer: f.receipt_footer, locale_default: f.locale_default });
         toast(t('app.saved'));
       }}
     >
-      <div className="row" style={{ gap: 16, marginBottom: 18 }}>
-        <div className="avatar">{f.logo_url ? <img src={f.logo_url} alt="" style={{ objectFit: 'contain' }} /> : '🐾'}</div>
+      <Section title={t('settings.clinicDetails')} icon="building">
+      <p className="muted small">{t('settings.hClinic')}</p>
+      <div className="row photo-row">
+        <div className="logo-box">{f.logo_url ? <img src={f.logo_url} alt="" /> : <Icon name="paw" />}</div>
         <label className="btn">
           {t('settings.chooseLogo')}
           <input type="file" accept="image/*" hidden onChange={async (e) => { const file = e.target.files?.[0]; if (file) set('logo_url', await imageToDataUrl(file, 400)); }} />
@@ -105,6 +124,7 @@ function ClinicTab() {
           </select>
         </Field>
       </div>
+      </Section>
       <div className="actionbar"><button className="btn primary">{t('common.save')}</button></div>
     </form>
     <OnlineBookingSection />
@@ -126,10 +146,10 @@ function HoursTab() {
   };
   const first = WEEK_ORDER.map((d) => w[d]).find((d): d is DayHours => !!d);
   const bad = w.some((d) => d && !validDay(d));
-  const summary = (d: DayHours) => `${clock(fmt.time, d.open)} – ${d.close === '00:00' ? t('hours.midnight') : clock(fmt.time, d.close)} · ${t('hours.length', { h: fmt.num((span(d).to - span(d).from) / 60) })}`;
+  const summary = (d: DayHours) => `${clock(fmt.time, d.open)} – ${d.close === '00:00' ? t('hours.midnight') : clock(fmt.time, d.close)}, ${t('hours.length', { h: fmt.num((span(d).to - span(d).from) / 60) })}`;
   return (
     <form
-      style={{ maxWidth: 720 }}
+      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
         if (bad) return;
@@ -137,7 +157,8 @@ function HoursTab() {
         toast(t('app.saved'));
       }}
     >
-      <p className="muted small" style={{ marginTop: 0 }}>{t('hours.hint')}</p>
+      <Section title={t('settings.hours')} icon="clock">
+      <p className="muted small">{t('hours.hint')}</p>
       <div className="hours">
         {WEEK_ORDER.map((day) => {
           const d = w[day];
@@ -165,17 +186,19 @@ function HoursTab() {
           );
         })}
       </div>
-      <div className="row" style={{ marginTop: 12 }}>
+      <div className="row">
         <button type="button" className="btn sm" disabled={!first || !validDay(first)} onClick={() => first && setW(w.map((d) => (d ? { ...first } : null)))}>
           {t('hours.sameForAll')}
         </button>
       </div>
-      {!anyOpenDay(w) && <p className="note warn" style={{ marginTop: 12 }}>{t('hours.noneOpen')}</p>}
+      {!anyOpenDay(w) && <p className="note warn">{t('hours.noneOpen')}</p>}
+      </Section>
       <div className="actionbar"><button className="btn primary" disabled={bad}>{t('common.save')}</button></div>
     </form>
   );
 }
 
+/** The price list screen (Invoices & prices → Price list). */
 export function PricesTab() {
   const { t, fmt } = useApp();
   const nav = useNavigate();
@@ -183,23 +206,23 @@ export function PricesTab() {
   const [edit, setEdit] = useState<Partial<PriceItem> | null>(null);
   return (
     <>
-      <div className="row end" style={{ marginBottom: 10 }}>
+      <PageHead title={t('settings.prices')} sub={t('settings.hPrices')}>
         <button className="btn" onClick={() => nav('/stock')}><Icon name="box" /> {t('stock.title')}</button>
         <button className="btn primary" onClick={() => setEdit({ name_en: '', name_ar: '', category: 'OTHER', unit_price: 0, is_active: 1, track_stock: 0, low_stock: null })}><Icon name="plus" /> {t('settings.addPrice')}</button>
-      </div>
-      <div className="tablewrap">
+      </PageHead>
+      <div className="panel"><div className="tablewrap">
       <table className="t">
         <thead><tr><th>{t('settings.nameEnCol')}</th><th>{t('settings.nameArCol')}</th><th>{t('settings.category')}</th><th className="r">{t('settings.price')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} onClick={() => setEdit(p)}>
-              <td>{p.name_en}</td><td dir="rtl">{p.name_ar}</td><td>{t(`priceCategory.${p.category}`)}</td><td className="r num">{fmt.money(p.unit_price)}</td>
-              <td>{p.is_active ? t('common.active') : t('common.inactive')}</td>
+            <tr key={p.id} className={`link ${p.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(p))}>
+              <td>{p.name_en}</td><td><bdi>{p.name_ar}</bdi></td><td>{t(`priceCategory.${p.category}`)}</td><td className="r num">{fmt.money(p.unit_price)}</td>
+              <td>{p.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      </div>
+      </div></div>
       {edit && <PriceDialog item={edit} onClose={() => setEdit(null)} />}
     </>
   );
@@ -242,28 +265,29 @@ function PriceDialog({ item, onClose }: { item: Partial<PriceItem>; onClose: () 
   );
 }
 
+/** The vaccine catalogue screen (Stock → Vaccine catalogue). */
 export function VaccinesTab() {
-  const { t } = useApp();
+  const { t, locale } = useApp();
   const rows = useQuery(() => listVaccineTypes());
   const [edit, setEdit] = useState<Partial<VaccineType> | null>(null);
   return (
     <>
-      <div className="row end" style={{ marginBottom: 10 }}>
+      <PageHead title={t('settings.vaccines')} sub={t('settings.hVaccines')}>
         <button className="btn primary" onClick={() => setEdit({ name: '', species: 'DOG,CAT', interval_days: 365, is_active: 1 })}><Icon name="plus" /> {t('settings.addVaccine')}</button>
-      </div>
-      <div className="tablewrap">
+      </PageHead>
+      <div className="panel"><div className="tablewrap">
       <table className="t">
         <thead><tr><th>{t('settings.vaccineName')}</th><th>{t('settings.species')}</th><th className="r">{t('settings.interval')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((v) => (
-            <tr key={v.id} className={`link ${v.is_active ? '' : 'greyed'}`} onClick={() => setEdit(v)}>
-              <td><b>{v.name}</b></td><td>{v.species.split(',').map((s) => t(`species.${s}`)).join('، ')}</td><td className="r num">{v.interval_days}</td>
-              <td>{v.is_active ? t('common.active') : t('common.inactive')}</td>
+            <tr key={v.id} className={`link ${v.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(v))}>
+              <td><b>{v.name}</b></td><td>{v.species.split(',').map((s) => t(`species.${s}`)).join(locale === 'ar' ? '، ' : ', ')}</td><td className="r num">{v.interval_days}</td>
+              <td>{v.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      </div>
+      </div></div>
       {edit && <VaccineDialog item={edit} onClose={() => setEdit(null)} />}
     </>
   );
@@ -308,20 +332,16 @@ function UsersTab() {
   const [edit, setEdit] = useState<Partial<User> | null>(null);
   const [invite, setInvite] = useState<{ person: Pick<User, 'name' | 'email' | 'role' | 'roles'>; password: string } | null>(null);
   return (
-    <>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('settings.roleHint')}</p>
-      <p className="note" style={{ marginTop: 0 }}>👑 {t('settings.adminHint')}</p>
-      <div className="row end" style={{ marginBottom: 10 }}>
-        <button className="btn primary" onClick={() => setEdit({ name: '', email: '', role: 'ASSISTANT', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('settings.addUser')}</button>
-      </div>
+    <Section title={t('settings.users')} icon="users" count={rows.length} actions={<button className="btn primary" onClick={() => setEdit({ name: '', email: '', role: 'ASSISTANT', locale: 'ar', is_active: 1 })}><Icon name="plus" /> {t('settings.addUser')}</button>}>
+      <p className="muted small">{t('settings.roleHint')} {t('settings.adminHint')}</p>
       <div className="tablewrap">
       <table className="t">
-        <thead><tr><th>{t('settings.userName')}</th><th>{t('settings.email')}</th><th>{t('settings.role')}</th><th>{t('settings.locale')}</th><th>{t('common.status')}</th></tr></thead>
+        <thead><tr><th>{t('settings.userName')}</th><th className="hide-sm">{t('settings.email')}</th><th>{t('settings.role')}</th><th className="hide-sm">{t('settings.locale')}</th><th>{t('common.status')}</th></tr></thead>
         <tbody>
           {rows.map((u) => (
-            <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} onClick={() => setEdit(u)}>
-              <td><b>{u.name}</b></td><td className="ltr">{u.email}</td><td>{userRoles(u).map((r) => t(`roles.${r}`)).join(' · ')}</td><td>{u.locale === 'ar' ? 'العربية' : 'English'}</td>
-              <td>{u.is_active ? t('common.active') : t('common.inactive')}{u.is_active && u.must_change_password ? <span className="muted small"> · {t('settings.mustChange')}</span> : null}</td>
+            <tr key={u.id} className={`link ${u.is_active ? '' : 'greyed'}`} {...rowProps(() => setEdit(u))}>
+              <td><b><bdi>{u.name}</bdi></b><div className="only-sm muted small"><bdi>{u.email}</bdi></div></td><td className="hide-sm"><bdi>{u.email}</bdi></td><td><Meta items={userRoles(u).map((r) => t(`roles.${r}`))} /></td><td className="hide-sm">{u.locale === 'ar' ? 'العربية' : 'English'}</td>
+              <td>{u.is_active ? <Badge kind="ok">{t('common.active')}</Badge> : <Badge>{t('common.inactive')}</Badge>}{u.is_active && u.must_change_password ? <div className="muted small">{t('settings.mustChange')}</div> : null}</td>
             </tr>
           ))}
         </tbody>
@@ -329,7 +349,7 @@ function UsersTab() {
       </div>
       {edit && <UserDialog item={edit} onClose={() => setEdit(null)} onInvite={(person, password) => { setEdit(null); setInvite({ person, password }); }} />}
       {invite && <InviteDialog person={invite.person} password={invite.password} onClose={() => setInvite(null)} />}
-    </>
+    </Section>
   );
 }
 
@@ -353,7 +373,7 @@ function UserDialog({ item, onClose, onInvite }: { item: Partial<User>; onClose:
             else onClose();
           } catch (e) {
             const m = String((e as Error).message);
-            setErr(m.includes('ONE_ADMIN') ? t('settings.oneVet') : m.includes('PASSWORD') ? t('settings.passwordRequired') : m.includes('UNIQUE') ? `${t('settings.email')} ✗` : m);
+            setErr(m.includes('ONE_ADMIN') ? t('settings.oneVet') : m.includes('PASSWORD') ? t('settings.passwordRequired') : m.includes('UNIQUE') ? t('settings.emailTaken') : m);
           }
         }}>{t('common.save')}</button></>}
     >
@@ -482,43 +502,37 @@ function DataTab() {
   };
 
   return (
-    <div style={{ maxWidth: 760 }}>
-      <SyncPanel />
-      <ServerBackupPanel />
-      <div className="form-section">
-        <h2>{t('settings.export')}</h2>
-        <p className="muted small">{t(isDesktop ? 'settings.exportHint' : 'settings.exportHintWeb')}</p>
+    <>
+      <Section title={t('settings.export_h')} icon="download">
+        <p className="muted">{t(isDesktop ? 'settings.exportHint' : 'settings.exportHintWeb')}</p>
         <div className="row">
-          <button className="btn primary" onClick={exportXlsx}>⬇ {t('settings.export')}</button>
+          <button className="btn primary" onClick={exportXlsx}><Icon name="download" /> {t('settings.export')}</button>
           <button className="btn" onClick={exportCsv}>{t('settings.exportCsv')}</button>
         </div>
         {saved && isDesktop && (
-          <p className="note row" style={{ marginTop: 12 }}>
-            <span className="spacer ltr" style={{ wordBreak: 'break-all' }}>{t('settings.savedTo', { path: saved })}</span>
+          <div className="note row">
+            <span className="spacer ltr">{t('settings.savedTo', { path: saved })}</span>
             <button className="btn sm" onClick={() => platform.showItem(saved)}>{t('settings.showInFolder')}</button>
-          </p>
+          </div>
         )}
-      </div>
-      <div className="form-section">
-        <h2>{t('settings.backup')}</h2>
-        <p className="muted small">
+      </Section>
+      <Section title={t('settings.backup_h')} icon="save" actions={isDesktop && <button className="btn ghost sm" onClick={() => platform.showDataFolder()}>{t('settings.openFolder')}</button>}>
+        <p className="muted">
           {isDesktop ? <>{t('settings.backupHint')} {cfg && <code className="ltr">{cfg.backupDir}</code>}</> : t('settings.backupHintWeb')}
         </p>
         <div className="row">
-          <button className="btn" onClick={backup}>💾 {t('settings.backup')}</button>
+          <button className="btn primary" onClick={backup}><Icon name="save" /> {t('settings.backup')}</button>
           <button className="btn danger" onClick={pickRestore}>{t('settings.restore')}</button>
-          {isDesktop && <button className="btn ghost" onClick={() => platform.showDataFolder()}>{t('settings.openFolder')}</button>}
         </div>
-      </div>
-      <div className="form-section">
-        <h2>{t('settings.import')}</h2>
-        <p className="muted small">{t('settings.importHint')}</p>
+      </Section>
+      <Section title={t('settings.import_h')} icon="upload">
+        <p className="muted">{t('settings.importHint')}</p>
         <div className="row">
+          <button className="btn primary" onClick={doImport}><Icon name="upload" /> {t('settings.import')}</button>
           <button className="btn" onClick={template}>{t('settings.template')}</button>
-          <button className="btn primary" onClick={doImport}>⬆ {t('settings.import')}</button>
         </div>
-        {result && <pre className="note" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{result}</pre>}
-      </div>
+        {result && <pre className="note">{result}</pre>}
+      </Section>
       {restore && (
         <Confirm
           title={t('settings.restore')}
@@ -535,6 +549,6 @@ function DataTab() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }

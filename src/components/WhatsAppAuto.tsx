@@ -66,13 +66,13 @@ export function WhatsAppTab() {
 
   return (
     <div className="wa-auto">
-      <h2 style={{ marginTop: 0 }}>{t('waAuto.title')}</h2>
+      <h2>{t('waAuto.title')}</h2>
       <p className="muted">{t('waAuto.sub')}</p>
       {offline ? <p className="note warn">{t('waAuto.offline')}</p>
         : status && !status.configured ? <p className="note">{t('waAuto.notConfigured')}</p>
           : status ? (
             <p className="note">
-              {t('waAuto.configured', { number: status.number ?? '—' })} · <span className="muted small">{t('waAuto.templates', { names: status.templates.join(', ') })}</span>
+              {t('waAuto.configured', { number: status.number ?? '—' })} <span className="muted small">{t('waAuto.templates', { names: status.templates.join(', ') })}</span>
             </p>
           ) : null}
 
@@ -113,7 +113,7 @@ export function WhatsAppTab() {
                 <tr key={m.id}>
                   <td>{fmt.dateTime(m.sent_at)}</td>
                   <td>{t(`waAuto.kind.${m.kind}`)}</td>
-                  <td>{m.owner_name ?? '—'}{m.pet_name ? <span className="muted"> · {m.pet_name}</span> : null}</td>
+                  <td>{m.owner_name ?? '—'}{m.pet_name ? <span className="muted"> {m.pet_name}</span> : null}</td>
                   <td className="ltr muted">{m.phone ?? ''}</td>
                   <td>
                     <Badge kind={m.status === 'SENT' ? 'ok' : m.status === 'FAILED' ? 'bad' : undefined}>{t(`waAuto.status.${m.status}`)}</Badge>

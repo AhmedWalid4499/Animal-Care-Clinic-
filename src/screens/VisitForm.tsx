@@ -5,8 +5,9 @@ import { batchesInStock, getAppointment, getPet, getVisit, lastWeight, listDrugs
 import { VisitPackagesSection, type PackagePick } from './Packages';
 import { allergyMatch, calcDose, doseText, findDrug } from '../lib/dose';
 import { addDays, fromLocalInput, localDateOf, nowLocalInput, toLocalInput } from '../lib/dates';
-import { Dialog, Field, Icon, PetAlerts, PetAvatar, PetPicker } from '../components/ui';
+import { Dialog, Field, Icon, Meta, PetPicker, Section, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
+import { PatientAside } from '../components/PatientAside';
 import { ExamEditor, emptyExam, examDraftOf, examFieldsOf, type ExamDraft } from '../components/Exam';
 import { VISIT_TYPES, type Drug, type TreatmentTemplate, type VisitType } from '../db/types';
 import type { PetOption } from '../db/repo';
@@ -29,16 +30,16 @@ export function VisitPickPet({ intake }: { intake?: boolean }) {
       {newPatient ? (
         <NewPatientForm onDone={(id) => nav(`/pets/${id}/intake`, { replace: true })} onCancel={() => setNewPatient(false)} />
       ) : (
-        <>
+        <div className="panel pad">
           <Field label={t('visits.pickPet')} group>
             <PetPicker value={pet} onChange={setPet} autoFocus />
           </Field>
           {intake && (
-            <button type="button" className="btn" onClick={() => setNewPatient(true)}>
-              <Icon name="plus" /> {t('intake.newPatient')}
-            </button>
+            <div className="row">
+              <button type="button" className="btn" onClick={() => setNewPatient(true)}><Icon name="userPlus" /> {t('intake.newPatient')}</button>
+            </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
@@ -238,50 +239,48 @@ export function VisitFormPage() {
   };
 
   return (
-    <div className="page narrow">
+    <div className="page">
       <PageHead title={visitId ? t('visits.edit') : t('visits.new')} crumb={{ to: `/pets/${pet.id}`, label: pet.name }} sub={appt ? t('visits.fromAppointment', { time: fmt.dateTime(appt.scheduled_at) }) : t('visits.minFields')} />
       {restored && (
-        <p className="note warn row">
+        <div className="note warn row">
           <span className="spacer">{t('visits.draftRestored')}</span>
           <button type="button" className="btn sm" onClick={() => { setF(initial); setRestored(false); try { localStorage.removeItem(key); } catch { /* */ } }}>{t('visits.discardDraft')}</button>
-        </p>
-      )}
-      <form onSubmit={submit}>
-        <div className="chosen" style={{ marginBottom: 6 }}>
-          <PetAvatar photo={pet.photo_url} species={pet.species} size="sm" />
-          <div style={{ flex: 1 }}>
-            <b>{pet.name}</b> <span className="muted small">· {t(`species.${pet.species}`)} · {pet.owner_name}</span>
-            <PetAlerts flags={pet.alert_flags} note={pet.alert_note} />
-          </div>
         </div>
+      )}
+      <div className="with-aside form">
+        <form className="stack" onSubmit={submit}>
+          {f.intake && existing && (
+            <Section
+              title={t('intake.section')}
+              icon="clipboard"
+              className="form-section intake-box"
+              actions={<span className="muted small">{t('intake.by', { name: existing.intake_by_name ?? '—', when: existing.intake_at ? fmt.dateTime(existing.intake_at) : '' })}</span>}
+            >
+              <IntakeEditor value={f.intake} onChange={(v) => set('intake', v)} />
+            </Section>
+          )}
 
-        {f.intake && existing && (
-          <div className="form-section intake-box">
-            <div className="row" style={{ marginBottom: 4 }}>
-              <h2 className="spacer">🩺 {t('intake.section')}</h2>
-              <span className="muted small">{t('intake.by', { name: existing.intake_by_name ?? '—', when: existing.intake_at ? fmt.dateTime(existing.intake_at) : '' })}</span>
+          <Section title={t('visits.sBasics')} icon="calendar" className="form-section">
+            <div className="grid g3">
+              <Field label={t('visits.date')}>
+                <input type="datetime-local" value={f.visited_at} onChange={(e) => set('visited_at', e.target.value)} required />
+              </Field>
+              <Field label={t('visits.type')}>
+                <select value={f.type} onChange={(e) => set('type', e.target.value as VisitType)}>
+                  {VISIT_TYPES.map((v) => <option key={v} value={v}>{t(`visitType.${v}`)}</option>)}
+                </select>
+              </Field>
+              <Field label={t('visits.vet')}>
+                <select value={f.vet_id} onChange={(e) => set('vet_id', e.target.value)}>
+                  {vets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+              </Field>
             </div>
-            <IntakeEditor value={f.intake} onChange={(v) => set('intake', v)} />
-          </div>
-        )}
+          </Section>
 
-        <div className="form-section">
-          <div className="grid g3">
-            <Field label={t('visits.date')}>
-              <input type="datetime-local" value={f.visited_at} onChange={(e) => set('visited_at', e.target.value)} required />
-            </Field>
-            <Field label={t('visits.type')}>
-              <select value={f.type} onChange={(e) => set('type', e.target.value as VisitType)}>
-                {VISIT_TYPES.map((v) => <option key={v} value={v}>{t(`visitType.${v}`)}</option>)}
-              </select>
-            </Field>
-            <Field label={t('visits.vet')}>
-              <select value={f.vet_id} onChange={(e) => set('vet_id', e.target.value)}>
-                {vets.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select>
-            </Field>
-            {!f.intake && (
-              <>
+            <Section title={t(f.intake ? 'exam.title' : 'visits.sExam')} icon="stethoscope" className="form-section">
+              {!f.intake && (
+              <div className="grid g3">
                 <Field label={t('visits.complaint')} className="span-all" optional>
                   <input type="text" value={f.complaint} onChange={(e) => set('complaint', e.target.value)} />
                 </Field>
@@ -294,107 +293,123 @@ export function VisitFormPage() {
                 <Field label={t('intake.heartRate')} optional>
                   <input type="number" min="0" max="400" inputMode="numeric" value={f.heart_rate ?? ''} onChange={(e) => set('heart_rate', e.target.value)} />
                 </Field>
-              </>
-            )}
-            <div className="span-all">
+                </div>
+              )}
               <ExamEditor value={f.exam} onChange={(v) => set('exam', v)} />
-            </div>
-            <div className="row span-all tpl-bar">
-              <button type="button" className="btn sm" disabled={!templates.length} onClick={() => setTplPick(true)}><Icon name="file" /> {t('templates.use')}</button>
+            </Section>
+
+          <Section
+            title={t('visits.sDiagnosis')}
+            icon="edit"
+            className="form-section"
+            actions={<div className="row tpl-bar">
+              <button type="button" className="btn sm" disabled={!templates.length} onClick={() => setTplPick(true)}><Icon name="clipboard" /> {t('templates.use')}</button>
               <button type="button" className="btn ghost sm" disabled={!f.diagnosis.trim() && !f.prescriptions.length} onClick={() => setTplSave(f.diagnosis)}>{t('templates.saveAs')}</button>
-            </div>
-            <Field label={t('visits.diagnosis')} className="span-all" optional>
-              <input type="text" name="diagnosis" value={f.diagnosis} onChange={(e) => set('diagnosis', e.target.value)} />
-            </Field>
-            <Field label={t('visits.treatment')} className="span-all" optional>
-              <textarea value={f.treatment_notes} onChange={(e) => set('treatment_notes', e.target.value)} />
-            </Field>
-          </div>
-        </div>
-
-        <div className="form-section">
-          <div className="row" style={{ marginBottom: 4 }}>
-            <h2 className="spacer">💊 {t('visits.prescriptions')}</h2>
-            <button type="button" className="btn sm" onClick={() => set('prescriptions', [...f.prescriptions, { drug: '', dose: '', frequency: '', duration_days: '', instructions: '' }])}>
-              <Icon name="plus" /> {t('visits.addPrescription')}
-            </button>
-          </div>
-          <datalist id="drug-list">{drugs.map((d) => <option key={d.id} value={d.name} />)}</datalist>
-          {drugs.length > 0 && (
-            <p className="muted small">{kg ? t(typedKg != null ? 'dose.weightThis' : 'dose.weightLast', { kg: fmt.num(kg, 2), date: prevWeight ? fmt.date(prevWeight.visited_at) : '' }) : t('dose.noWeight')}</p>
-          )}
-          {f.prescriptions.map((r, i) => (
-            <div key={i}>
-            <div className="repeat rx">
-              <Field label={t('visits.drug')}><input type="text" list="drug-list" value={r.drug} onChange={(e) => setRx(i, { drug: e.target.value })} required /></Field>
-              <Field label={t('visits.dose')}><input type="text" value={r.dose} onChange={(e) => setRx(i, { dose: e.target.value })} /></Field>
-              <Field label={t('visits.frequency')}><input type="text" value={r.frequency} onChange={(e) => setRx(i, { frequency: e.target.value })} /></Field>
-              <Field label={t('visits.durationDays')}><input type="number" min="0" value={r.duration_days} onChange={(e) => setRx(i, { duration_days: e.target.value })} /></Field>
-              <Field label={t('visits.instructions')}><input type="text" value={r.instructions} onChange={(e) => setRx(i, { instructions: e.target.value })} /></Field>
-              <button type="button" className="btn ghost sm" aria-label={t('common.remove')} onClick={() => set('prescriptions', f.prescriptions.filter((_, j) => j !== i))}><Icon name="x" /></button>
-            </div>
-            <DoseHint row={r} drug={findDrug(drugs, r.drug)} kg={kg} pet={pet} unitLabel={unitLabel} onUse={(d) => setRx(i, fillFromDrug(d, r))} />
-            </div>
-          ))}
-        </div>
-
-        <div className="form-section">
-          <div className="row" style={{ marginBottom: 4 }}>
-            <h2 className="spacer">💉 {t('visits.vaccinationsGiven')}</h2>
-            <datalist id="vx-batches">{vxBatches.map((b, k) => <option key={k} value={b.batch_no!}>{`${b.name_en}${b.expires_at ? ` · ${fmt.date(b.expires_at)}` : ''}`}</option>)}</datalist>
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => {
-                const first = vtypes[0];
-                set('vaccinations', [...f.vaccinations, { vaccine_type_id: first?.id ?? '', administered_at: visitDate, next_due_at: first ? addDays(visitDate, first.interval_days) : '', batch_no: '' }]);
-                if (f.type === 'CHECKUP') set('type', 'VACCINATION');
-              }}
-            >
-              <Icon name="plus" /> {t('visits.addVaccination')}
-            </button>
-          </div>
-          {f.vaccinations.map((x, i) => (
-            <div className="repeat vx" key={i}>
-              <Field label={t('visits.vaccine')}>
-                <select value={x.vaccine_type_id} onChange={(e) => setVx(i, { vaccine_type_id: e.target.value })} disabled={!!x.id}>
-                  {vtypes.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.interval_days} {t('common.days')})</option>)}
-                </select>
+            </div>}
+          >
+            <div className="grid">
+              <Field label={t('visits.diagnosis')} optional>
+                <input type="text" name="diagnosis" value={f.diagnosis} onChange={(e) => set('diagnosis', e.target.value)} />
               </Field>
-              <Field label={t('petRecord.administered')}><input type="date" value={x.administered_at} onChange={(e) => setVx(i, { administered_at: e.target.value })} required /></Field>
-              <Field label={t('visits.nextDue')}><input type="date" value={x.next_due_at} onChange={(e) => setVx(i, { next_due_at: e.target.value, dueTouched: true })} /></Field>
-              <Field label={t('visits.batch')}><input type="text" className="ltr" list="vx-batches" value={x.batch_no} onChange={(e) => setVx(i, { batch_no: e.target.value })} /></Field>
-              {!x.id ? (
-                <button type="button" className="btn ghost sm" aria-label={t('common.remove')} onClick={() => set('vaccinations', f.vaccinations.filter((_, j) => j !== i))}><Icon name="x" /></button>
-              ) : <span />}
+              <Field label={t('visits.treatment')} optional>
+                <textarea value={f.treatment_notes} onChange={(e) => set('treatment_notes', e.target.value)} />
+              </Field>
             </div>
-          ))}
-        </div>
+          </Section>
 
-        <VisitPackagesSection petId={pet.id} value={pkgPicks} onChange={setPkgPicks} usedHere={usedHere} />
+          <Section
+            title={t('visits.prescriptions')}
+            icon="pill"
+            className="form-section"
+            actions={
+              <button type="button" className="btn sm" onClick={() => set('prescriptions', [...f.prescriptions, { drug: '', dose: '', frequency: '', duration_days: '', instructions: '' }])}>
+                <Icon name="plus" /> {t('visits.addPrescription')}
+              </button>
+            }
+          >
+            <datalist id="drug-list">{drugs.map((d) => <option key={d.id} value={d.name} />)}</datalist>
+            {drugs.length > 0 && f.prescriptions.length > 0 && (
+              <p className="muted small">{kg ? t(typedKg != null ? 'dose.weightThis' : 'dose.weightLast', { kg: fmt.num(kg, 2), date: prevWeight ? fmt.date(prevWeight.visited_at) : '' }) : t('dose.noWeight')}</p>
+            )}
+            {f.prescriptions.length === 0 && <p className="faint none">{t('visits.noRx')}</p>}
+            {f.prescriptions.map((r, i) => (
+              <div className="repeat-wrap" key={i}>
+              <div className="repeat rx">
+                <Field label={t('visits.drug')}><input type="text" list="drug-list" value={r.drug} onChange={(e) => setRx(i, { drug: e.target.value })} required /></Field>
+                <Field label={t('visits.dose')}><input type="text" value={r.dose} onChange={(e) => setRx(i, { dose: e.target.value })} /></Field>
+                <Field label={t('visits.frequency')}><input type="text" value={r.frequency} onChange={(e) => setRx(i, { frequency: e.target.value })} /></Field>
+                <Field label={t('visits.durationDays')}><input type="number" min="0" value={r.duration_days} onChange={(e) => setRx(i, { duration_days: e.target.value })} /></Field>
+                <Field label={t('visits.instructions')} className="wide"><input type="text" value={r.instructions} onChange={(e) => setRx(i, { instructions: e.target.value })} /></Field>
+                <button type="button" className="btn ghost icon" aria-label={t('common.remove')} title={t('common.remove')} onClick={() => set('prescriptions', f.prescriptions.filter((_, j) => j !== i))}><Icon name="x" /></button>
+              </div>
+              <DoseHint row={r} drug={findDrug(drugs, r.drug)} kg={kg} pet={pet} unitLabel={unitLabel} onUse={(d) => setRx(i, fillFromDrug(d, r))} />
+              </div>
+            ))}
+          </Section>
 
-        <div className="form-section">
-          <div className="grid g2">
-            <Field label={t('visits.followUp')} hint={t('visits.followUpHint')} optional>
-              <input type="datetime-local" value={f.follow_up_at} min={f.visited_at} onChange={(e) => set('follow_up_at', e.target.value)} />
-              {followUpOutside && <small className="warn-text">{followUpOutside}</small>}
-            </Field>
-            <div className="row" style={{ alignItems: 'flex-end' }}>
-              {/* +N days lands on a working day, inside the hours (a closed day moves to the next open one). */}
-              {[7, 14, 30].map((d) => (
-                <button type="button" key={d} className="btn sm" onClick={() => set('follow_up_at', onWorkingTime(hours, `${addDays(localDateOf(fromLocalInput(f.visited_at)), d)}T${f.visited_at.slice(11, 16) || '10:00'}`))}>
-                  +{d} {t('common.days')}
-                </button>
-              ))}
+          <Section
+            title={t('visits.vaccinationsGiven')}
+            icon="syringe"
+            className="form-section"
+            actions={
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  const first = vtypes[0];
+                  set('vaccinations', [...f.vaccinations, { vaccine_type_id: first?.id ?? '', administered_at: visitDate, next_due_at: first ? addDays(visitDate, first.interval_days) : '', batch_no: '' }]);
+                  if (f.type === 'CHECKUP') set('type', 'VACCINATION');
+                }}
+              >
+                <Icon name="plus" /> {t('visits.addVaccination')}
+              </button>
+            }
+          >
+            <datalist id="vx-batches">{vxBatches.map((b, k) => <option key={k} value={b.batch_no!}>{`${b.name_en}${b.expires_at ? `, ${fmt.date(b.expires_at)}` : ''}`}</option>)}</datalist>
+            {f.vaccinations.length === 0 && <p className="faint none">{t('visits.noVx')}</p>}
+            {f.vaccinations.map((x, i) => (
+              <div className="repeat vx" key={i}>
+                <Field label={t('visits.vaccine')}>
+                  <select value={x.vaccine_type_id} onChange={(e) => setVx(i, { vaccine_type_id: e.target.value })} disabled={!!x.id}>
+                    {vtypes.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.interval_days} {t('common.days')})</option>)}
+                  </select>
+                </Field>
+                <Field label={t('petRecord.administered')}><input type="date" value={x.administered_at} onChange={(e) => setVx(i, { administered_at: e.target.value })} required /></Field>
+                <Field label={t('visits.nextDue')}><input type="date" value={x.next_due_at} onChange={(e) => setVx(i, { next_due_at: e.target.value, dueTouched: true })} /></Field>
+                <Field label={t('visits.batch')}><input type="text" className="ltr" list="vx-batches" value={x.batch_no} onChange={(e) => setVx(i, { batch_no: e.target.value })} /></Field>
+                {!x.id ? (
+                  <button type="button" className="btn ghost icon" aria-label={t('common.remove')} title={t('common.remove')} onClick={() => set('vaccinations', f.vaccinations.filter((_, j) => j !== i))}><Icon name="x" /></button>
+                ) : <span />}
+              </div>
+            ))}
+          </Section>
+
+          <VisitPackagesSection petId={pet.id} value={pkgPicks} onChange={setPkgPicks} usedHere={usedHere} />
+
+          <Section title={t('visits.followUp')} icon="refresh" className="form-section">
+            <div className="grid g2">
+              <Field label={t('visits.date')} hint={t('visits.followUpHint')} optional>
+                <input type="datetime-local" value={f.follow_up_at} min={f.visited_at} onChange={(e) => set('follow_up_at', e.target.value)} />
+                {followUpOutside && <small className="warn-text">{followUpOutside}</small>}
+              </Field>
+              <div className="row low">
+                {/* +N days lands on a working day, inside the hours (a closed day moves to the next open one). */}
+                {[7, 14, 30].map((d) => (
+                  <button type="button" key={d} className="btn" onClick={() => set('follow_up_at', onWorkingTime(hours, `${addDays(localDateOf(fromLocalInput(f.visited_at)), d)}T${f.visited_at.slice(11, 16) || '10:00'}`))}>
+                    +{d} {t('common.days')}
+                  </button>
+                ))}
+              </div>
             </div>
+          </Section>
+
+          <div className="actionbar">
+            <button type="button" className="btn" onClick={() => nav(-1)}>{t('common.cancel')}</button>
+            <button className="btn primary">{t('common.save')}</button>
           </div>
-        </div>
-
-        <div className="actionbar">
-          <button type="button" className="btn" onClick={() => nav(-1)}>{t('common.cancel')}</button>
-          <button className="btn primary">{t('common.save')}</button>
-        </div>
-      </form>
+        </form>
+        <PatientAside petId={pet.id} visitId={visitId} />
+      </div>
 
       {savedId && (
         <Dialog
@@ -407,7 +422,7 @@ export function VisitFormPage() {
             </>
           }
         >
-          <p style={{ margin: 0 }}>{t('visits.savedInvoice')}</p>
+          <p>{t('visits.savedInvoice')}</p>
         </Dialog>
       )}
 
@@ -415,10 +430,10 @@ export function VisitFormPage() {
         <Dialog title={t('templates.use')} onClose={() => setTplPick(false)} footer={<button className="btn" onClick={() => setTplPick(false)}>{t('common.cancel')}</button>}>
           <ul className="list tpl-list">
             {templates.map((tpl) => (
-              <li key={tpl.id} className="link" onClick={() => applyTemplate(tpl)}>
+              <li key={tpl.id} className="link" {...rowProps(() => applyTemplate(tpl))}>
                 <div className="main-col">
                   <b>{tpl.name}</b>
-                  <div className="sub">{[tpl.diagnosis, templateRx(tpl).map((r) => r.drug).join(', ')].filter(Boolean).join(' · ')}</div>
+                  <div className="sub"><Meta items={[tpl.diagnosis, ...templateRx(tpl).map((r) => r.drug)]} /></div>
                 </div>
               </li>
             ))}
@@ -449,18 +464,18 @@ function DoseHint({ row, drug, kg, pet, unitLabel, onUse }: {
 }) {
   const { t, fmt } = useApp();
   const allergic = allergyMatch(row.drug, pet);
-  if (!drug) return allergic ? <p className="dose-hint bad">⚠️ {t('dose.allergy', { note: pet.alert_note ?? '' })}</p> : null;
+  if (!drug) return allergic ? <p className="dose-hint bad"><Icon name="warn" /> {t('dose.allergy', { note: pet.alert_note ?? '' })}</p> : null;
   if (!kg) return <p className="dose-hint warn">{t('dose.needWeight')}</p>;
   const r = calcDose(drug, kg, pet);
   const text = doseText(r, drug, unitLabel);
   const working = t('dose.working', { kg: fmt.num(kg, 2), mgkg: fmt.num(drug.dose_mg_kg, 3), mg: fmt.num(r.mg, 1) })
-    + (r.amount != null ? ` → ${fmt.num(r.amount, 2)} ${unitLabel(drug.unit, r.amount)} (${t('drugs.per', { mg: fmt.num(drug.concentration ?? 0, 3), unit: t(`drugs.unit1.${drug.unit}`) })})` : '');
+    + (r.amount != null ? ` = ${fmt.num(r.amount, 2)} ${unitLabel(drug.unit, r.amount)} (${t('drugs.per', { mg: fmt.num(drug.concentration ?? 0, 3), unit: t(`drugs.unit1.${drug.unit}`) })})` : '');
   return (
     <div className={`dose-hint ${r.allergy || !r.speciesOk ? 'bad' : r.capped ? 'warn' : ''}`}>
-      <span>🧮 {working}</span>
-      {r.capped && <span> · {t('dose.capped', { max: fmt.num(drug.max_mg ?? 0, 1) })}</span>}
-      {!r.speciesOk && <span> · ⚠️ {t('dose.species', { species: t(`species.${pet.species}`) })}</span>}
-      {r.allergy && <span> · ⚠️ {t('dose.allergy', { note: pet.alert_note ?? '' })}</span>}
+      <Icon name={r.allergy || !r.speciesOk ? 'warn' : 'dose'} /> <span>{working}</span>
+      {r.capped && <span>{t('dose.capped', { max: fmt.num(drug.max_mg ?? 0, 1) })}</span>}
+      {!r.speciesOk && <span>{t('dose.species', { species: t(`species.${pet.species}`) })}</span>}
+      {r.allergy && <span>{t('dose.allergy', { note: pet.alert_note ?? '' })}</span>}
       {row.dose !== text && <button type="button" className="btn sm" onClick={() => onUse(drug)}>{t('dose.use')}</button>}
     </div>
   );

@@ -84,11 +84,11 @@ export function ProfileCard({ userId, onClose }: { userId: string; onClose: () =
         <PersonAvatar user={u} size="xl" status={status} />
         <div className="pcard-main">
           <h2>{u.name} {self && <span className="muted small">{t('people.you')}</span>}</h2>
-          <div className="muted">{u.job_title || t(`roles.${u.role}`)}{u.job_title ? ` · ${t(`roles.${u.role}`)}` : ''}</div>
+          <div className="muted">{u.job_title || t(`roles.${u.role}`)}{u.job_title ? `, ${t(`roles.${u.role}`)}` : ''}</div>
           {status && (
             <div className="pcard-status">
               <i className={`pdot inline st-${status}`} aria-hidden /> {t(`status.${status}`)}
-              {status === 'offline' && <span className="muted small"> · {lastSeen(chat.presence.get(u.id), t, fmt)}</span>}
+              {status === 'offline' && <span className="muted small"> {lastSeen(chat.presence.get(u.id), t, fmt)}</span>}
             </div>
           )}
           {u.status_note && <div className="pcard-note">“{u.status_note}”</div>}
@@ -109,7 +109,7 @@ export function ProfileCard({ userId, onClose }: { userId: string; onClose: () =
         <span className="spacer" />
         {(self || isAdmin) && <button className="btn ghost" onClick={() => setEditing(true)}><Icon name="edit" /> {t('people.editCard')}</button>}
       </div>
-      {!linked && <p className="small muted" style={{ marginBottom: 0 }}>{t('people.standalone')}</p>}
+      {!linked && <p className="small muted">{t('people.standalone')}</p>}
     </Dialog>
   );
 }
@@ -151,12 +151,12 @@ export function EditCardDialog({ user, onClose }: { user: User; onClose: () => v
   };
   return (
     <Dialog
-      title={`${t('people.editCard')} · ${user.name}`}
+      title={`${t('people.editCard')}, ${user.name}`}
       onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" onClick={save}>{t('common.save')}</button></>}
     >
       <div className="grid">
-        <div className="row" style={{ gap: 14 }}>
+        <div className="row">
           <PersonAvatar user={{ name: user.name, photo_url: f.photo_url }} size="xl" />
           <div className="row">
             <button type="button" className="btn sm" onClick={() => void pickPhoto()}><Icon name="image" /> {t('people.photoChange')}</button>

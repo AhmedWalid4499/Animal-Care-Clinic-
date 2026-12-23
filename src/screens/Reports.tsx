@@ -9,7 +9,7 @@ import {
 } from '../db/repo';
 import { addDays, daysBetween, localDateOf, startOfDayIso, today } from '../lib/dates';
 import { platform } from '../lib/platform';
-import { Badge, Icon, SavePdfButton, WaButton } from '../components/ui';
+import { Badge, Icon, rowProps, SavePdfButton, WaButton } from '../components/ui';
 import { PricingTabs } from '../components/Sections';
 import { ExpensesReport } from './Expenses';
 import { PageHead } from '../components/Layout';
@@ -32,7 +32,7 @@ export function Reports() {
         <button className="btn primary no-print" onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
         <SavePdfButton owner={null} doc={`${t('reports.title')} - ${t(`reports.${view}`)}`} size="A4" />
       </PageHead>
-      <div className="tabs no-print" style={{ marginTop: -18, marginBottom: 18 }}>
+      <div className="seg no-print report-kind">
         {(['day', 'month', 'expenses'] as View[]).map((k) => (
           <button key={k} className={view === k ? 'on' : ''} onClick={() => setSp({ view: k }, { replace: true })}>{t(`reports.${k}`)}</button>
         ))}
@@ -47,7 +47,7 @@ function Stepper({ label, onPrev, onNext, children }: { label: string; onPrev: (
   return (
     <div className="row stepper">
       <button type="button" className="btn sm no-print" onClick={onPrev} aria-label={t('common.prev')}>‹</button>
-      <h2 className="spacer" style={{ margin: 0 }}>{label}</h2>
+      <h2 className="spacer">{label}</h2>
       <span className="no-print">{children}</span>
       <button type="button" className="btn sm no-print" onClick={onNext} aria-label={t('common.next')}>›</button>
     </div>
@@ -81,7 +81,7 @@ function DayReport() {
 
   return (
     <>
-      <Stepper label={`${t('reports.dayTitle')} · ${fmt.weekday(date)} ${date.slice(0, 4)}`} onPrev={() => go(addDays(date, -1))} onNext={() => go(addDays(date, 1))}>
+      <Stepper label={`${t('reports.dayTitle')}, ${fmt.weekday(date)} ${date.slice(0, 4)}`} onPrev={() => go(addDays(date, -1))} onNext={() => go(addDays(date, 1))}>
         <input type="date" value={date} max={today()} onChange={(e) => e.target.value && go(e.target.value)} aria-label={t('common.date')} />
       </Stepper>
 
@@ -114,11 +114,11 @@ function DayReport() {
             <tbody>
               {payments.length === 0 && <tr><td colSpan={6} className="muted">{t('reports.noPayments')}</td></tr>}
               {payments.map((p) => (
-                <tr key={p.id} className="link" onClick={() => nav(`/invoices/${p.invoice_id}`)}>
+                <tr key={p.id} className="link" {...rowProps(() => nav(`/invoices/${p.invoice_id}`))}>
                   <td className="num">{fmt.time(p.paid_at)}</td>
                   <td className="ltr">{p.number}</td>
-                  <td>{p.owner_name}{p.pet_name ? <span className="muted"> · {p.pet_name}</span> : null}</td>
-                  <td>{t(`method.${p.method}`)}{p.reference ? <span className="muted small"> · {p.reference}</span> : null}</td>
+                  <td>{p.owner_name}{p.pet_name ? <span className="muted"> {p.pet_name}</span> : null}</td>
+                  <td>{t(`method.${p.method}`)}{p.reference ? <span className="muted small"> {p.reference}</span> : null}</td>
                   <td>{p.received_by_name ?? '—'}</td>
                   <td className="r num">{fmt.money(p.amount)}</td>
                 </tr>
@@ -144,7 +144,7 @@ function DayReport() {
             <tbody>
               {openToday.length === 0 && <tr><td colSpan={5} className="muted">{t('reports.noneOpenToday')}</td></tr>}
               {openToday.map((i) => (
-                <tr key={i.id} className="link" onClick={() => nav(`/invoices/${i.id}`)}>
+                <tr key={i.id} className="link" {...rowProps(() => nav(`/invoices/${i.id}`))}>
                   <td className="ltr">{i.number}</td>
                   <td>{i.owner_name}</td>
                   <td>{fmt.time(i.issued_at)}</td>
@@ -234,7 +234,7 @@ function MonthReport() {
         </div>
       </section>
 
-      <div className="cols" style={{ marginTop: 6 }}>
+      <div className="cols">
         <section className="section">
           <header><h2>{t('reports.topServices')}</h2></header>
           <table className="t">
@@ -283,8 +283,8 @@ function MonthReport() {
               {owing.map((o) => {
                 const days = daysBetween(localDateOf(o.oldest), today());
                 return (
-                  <tr key={o.owner_id} className="link" onClick={() => nav(`/owners/${o.owner_id}`)}>
-                    <td>{o.owner_name}<span className="muted small"> · {plural(t, 'invoices', o.invoices)}</span></td>
+                  <tr key={o.owner_id} className="link" {...rowProps(() => nav(`/owners/${o.owner_id}`))}>
+                    <td><bdi>{o.owner_name}</bdi><span className="muted small"> {plural(t, 'invoices', o.invoices)}</span></td>
                     <td>{fmt.date(o.oldest)}</td>
                     <td><Badge kind={bucket(days)}>{days > 90 ? t('reports.over90') : t('reports.daysN', { n: days })}</Badge></td>
                     <td className="r num"><b>{fmt.money(o.balance)}</b></td>

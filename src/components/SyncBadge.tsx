@@ -1,4 +1,5 @@
 import { useApp } from '../lib/app';
+import { Icon, Section } from './ui';
 import { clinicName, serverUrl, syncNow, useSyncStatus } from '../sync/engine';
 
 /** Small status line in the sidebar: synced / syncing / offline with N waiting / sign in again. */
@@ -16,7 +17,7 @@ export function SyncBadge() {
   return (
     <button type="button" className={`sync-badge linkbtn ${s.state}`} onClick={() => void syncNow()} title={[clinicName(), s.waitingFor.length ? t('sync.waitingFor', { names: s.waitingFor.join(', ') }) : ''].filter(Boolean).join('\n')}>
       <span className="dot" aria-hidden="true" />
-      <span>{label}{s.pending > 0 && s.state !== 'syncing' ? ` · ${t('sync.waiting', { n: s.pending })}` : ''}{s.serverBehind.length ? ` · ${t('sync.serverOld')}` : ''}</span>
+      <span>{label}{s.pending > 0 && s.state !== 'syncing' && <><br />{t('sync.waiting', { n: s.pending })}</>}{s.serverBehind.length > 0 && <><br />{t('sync.serverOld')}</>}</span>
     </button>
   );
 }
@@ -27,26 +28,22 @@ export function SyncPanel() {
   const s = useSyncStatus();
   const url = serverUrl();
   return (
-    <div className="form-section">
-      <h2>{t('sync.title')}</h2>
+    <Section title={t('sync.title')} icon="cloud" actions={url && <button className="btn sm" onClick={() => void syncNow()}><Icon name="refresh" /> {t('sync.now')}</button>}>
       {!url ? (
         <p className="muted small">{t('sync.none')}</p>
       ) : (
         <>
-          <div className="facts" style={{ marginTop: 6 }}>
-            <div><span>{t('sync.clinic')}</span><b>{clinicName() ?? '—'}</b></div>
-            <div><span>{t('sync.address')}</span><b className="ltr">{new URL(url).host}</b></div>
-            <div><span>{t('sync.lastSync')}</span><b>{s.lastSync ? fmt.dateTime(s.lastSync) : t('sync.never')}</b></div>
-            <div><span>{t('common.status')}</span><b>{s.pending > 0 ? t('sync.waiting', { n: s.pending }) : <SyncBadge />}</b></div>
-          </div>
-          {s.rejected > 0 && s.error && <p className="note warn" style={{ marginTop: 10 }}>{t('sync.rejected', { e: s.error })}</p>}
-          {s.waitingFor.length > 0 && <p className="note warn" style={{ marginTop: 10 }}>{t('sync.waitingFor', { names: s.waitingFor.join(', ') })}</p>}
-          {s.serverBehind.length > 0 && <p className="note warn" style={{ marginTop: 10 }}>{t('sync.serverBehind', { tables: s.serverBehind.join(', ') })}</p>}
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn" onClick={() => void syncNow()}>{t('sync.now')}</button>
-          </div>
+          <dl className="facts">
+            <div><dt>{t('sync.clinic')}</dt><dd>{clinicName() ?? '—'}</dd></div>
+            <div><dt>{t('sync.address')}</dt><dd className="ltr">{new URL(url).host}</dd></div>
+            <div><dt>{t('sync.lastSync')}</dt><dd>{s.lastSync ? fmt.dateTime(s.lastSync) : t('sync.never')}</dd></div>
+            <div><dt>{t('common.status')}</dt><dd>{s.pending > 0 ? t('sync.waiting', { n: s.pending }) : <SyncBadge />}</dd></div>
+          </dl>
+          {s.rejected > 0 && s.error && <p className="note warn">{t('sync.rejected', { e: s.error })}</p>}
+          {s.waitingFor.length > 0 && <p className="note warn">{t('sync.waitingFor', { names: s.waitingFor.join(', ') })}</p>}
+          {s.serverBehind.length > 0 && <p className="note warn">{t('sync.serverBehind', { tables: s.serverBehind.join(', ') })}</p>}
         </>
       )}
-    </div>
+    </Section>
   );
 }

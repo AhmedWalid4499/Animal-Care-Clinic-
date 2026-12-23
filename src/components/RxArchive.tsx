@@ -24,7 +24,7 @@ export function RxArchive({ ownerId, petId }: { ownerId?: string; petId?: string
   if (!everything.length) return <p className="empty">{t('rxArchive.empty')}</p>;
   return (
     <div className="rx-archive">
-      <div className="row" style={{ margin: '12px 0 4px' }}>
+      <div className="row">
         <div className="searchbox rx-search" style={{ flex: '1 1 240px' }}>
           <Icon name="search" />
           <input type="search" value={q} placeholder={t('rxArchive.search')} aria-label={t('rxArchive.search')} onChange={(e) => setQ(e.target.value)} />
@@ -49,13 +49,13 @@ export function RxArchive({ ownerId, petId }: { ownerId?: string; petId?: string
             <div className="body">
               <div className="row">
                 {!petId && <a href={`#/pets/${v.pet_id}?tab=prescriptions`} className={v.pet_status !== 'ACTIVE' ? 'greyed' : ''}><b>{v.pet_name}</b></a>}
-                <span className="muted small">{t(`visitType.${v.type}`)}{v.diagnosis ? ` · ${v.diagnosis}` : ''}</span>
+                <span className="muted small">{t(`visitType.${v.type}`)}{v.diagnosis ? `, ${v.diagnosis}` : ''}</span>
                 <span className="spacer" />
                 <button className="btn ghost sm" onClick={() => nav(`/visits/${v.visit_id}/prescription`)}><Icon name="print" /> {t('rxArchive.print')}</button>
               </div>
               <ul className="rx">
                 {v.prescriptions.map((r) => (
-                  <li key={r.id}>💊 <b>{r.drug}</b> {[r.dose, r.frequency, r.duration_days ? `${r.duration_days} ${t('common.days')}` : null, r.instructions].filter(Boolean).join(' · ')}</li>
+                  <li key={r.id}><Icon name="pill" /> <b>{r.drug}</b> {[r.dose, r.frequency, r.duration_days ? `${r.duration_days} ${t('common.days')}` : null, r.instructions].filter(Boolean).join(', ')}</li>
                 ))}
               </ul>
             </div>

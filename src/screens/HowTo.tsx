@@ -159,9 +159,9 @@ function VideoCard({ v, onEdit }: { v: HelpVideo; onEdit: () => void }) {
         </div>
         {v.description && <p className="muted small">{v.description}</p>}
         <div className="faint small">
-          {v.size_bytes ? <><bdi>{mb(v.size_bytes)}</bdi> · </> : null}
+          {v.size_bytes ? <><bdi>{mb(v.size_bytes)}</bdi>, </> : null}
           <bdi>{fmt.date(v.created_at)}</bdi>
-          {status && <span className={transfer ? 'transfer' : failed ? 'bad-text' : ''}> · {status}</span>}
+          {status && <span className={transfer ? 'transfer' : failed ? 'bad-text' : ''}>, {status}</span>}
         </div>
         {transfer && <progress max={100} value={pct(transfer.done, transfer.total)} aria-label={status ?? ''} />}
       </div>
@@ -237,7 +237,7 @@ function VideoDialog({ video, category, onClose }: { video?: HelpVideo; category
               <Icon name="play" /> {file ? t('howto.chooseOther') : video ? t('howto.replaceFile') : t('howto.chooseFile')}
             </button>
             <span className="muted small" style={{ wordBreak: 'break-all' }}>
-              {file ? <><bdi>{file.name}</bdi> · <bdi>{mb(file.size)}</bdi></> : video ? <><bdi>{video.file_name}</bdi> · <bdi>{mb(video.size_bytes)}</bdi></> : ''}
+              {file ? <><bdi>{file.name}</bdi>, <bdi>{mb(file.size)}</bdi></> : video ? <><bdi>{video.file_name}</bdi>, <bdi>{mb(video.size_bytes)}</bdi></> : ''}
             </span>
           </div>
         </Field>

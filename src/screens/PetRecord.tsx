@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApp, useQuery } from '../lib/app';
@@ -14,9 +14,11 @@ import { ageParts, daysBetween, today } from '../lib/dates';
 import { platform } from '../lib/platform';
 import { get } from '../db/core';
 import { downloadAttachment, serverUrl } from '../sync/engine';
-import { Badge, Field, Icon, MenuButton, OwnerCode, PetAlerts, PetAvatar, SavePdfButton, StatusBadge, WaButton, SheetAddress } from '../components/ui';
+import { Badge, Facts, Field, Icon, Menu, Meta, OwnerCode, PetAlerts, PetAvatar, SavePdfButton, Section, SheetAddress, StatusBadge, WaButton, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
-import { ExamSummary } from '../components/Exam';
+import { useLatestVaccinations } from '../components/PatientAside';
+import { telUrl } from '../lib/whatsapp';
+import { ExamSummary, examParts } from '../components/Exam';
 import { PetExamTab } from './ExamStats';
 import { LabsTab } from './Labs';
 import { isImage, useImages } from './Documents';
@@ -27,6 +29,15 @@ import { mimeOf } from '../lib/mime';
 import { PetPackagesPanel } from './Packages';
 
 type Tab = 'timeline' | 'vaccinations' | 'prescriptions' | 'weight' | 'exam' | 'labs' | 'requests' | 'files' | 'dental' | 'vision' | 'body';
+/** The record in four groups, so eleven tabs read as a short, ordered list: the history first, then tests, then the body charts. */
+/** Drawings and wide tables get the whole width; the owner and details stay beside the rest. */
+const WIDE = new Set<Tab>(['exam', 'dental', 'vision', 'body']);
+const TAB_GROUPS: [string, Tab[]][] = [
+  ['history', ['timeline', 'vaccinations', 'prescriptions']],
+  ['measures', ['weight', 'exam']],
+  ['tests', ['labs', 'requests', 'files']],
+  ['charts', ['dental', 'vision', 'body']],
+];
 /** Dental and Vision (change request, 19 Nov 2026) are drawn for dogs and cats only. */
 const hasCharts = (species: string) => species === 'DOG' || species === 'CAT';
 
@@ -40,162 +51,227 @@ export function PetRecord() {
   const settings = useQuery(getSettings);
   const weight = useQuery(() => lastWeight(id), [id]);
   const upcoming = useQuery(() => petAppointments(id), [id]);
+  const vaccines = useLatestVaccinations(id);
+  // On a phone the tabs are one scrolling row: keep the open one in view.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [askedTab]);
   if (!pet) return <div className="page">{t('common.notFound')}</div>;
   const age = pet.date_of_birth ? ageParts(pet.date_of_birth) : null;
-  const tabs: Tab[] = ['timeline', 'vaccinations', 'prescriptions', 'weight', 'exam', 'labs', 'requests', 'files', ...(hasCharts(pet.species) ? (['dental', 'vision'] as Tab[]) : []), ...(hasBody(pet.species) ? (['body'] as Tab[]) : [])];
-  const tab = tabs.includes(askedTab) ? askedTab : 'timeline';
+
+  const tabs = new Set<Tab>(['timeline', 'vaccinations', 'prescriptions', 'weight', 'exam', 'labs', 'requests', 'files', ...(hasCharts(pet.species) ? (['dental', 'vision'] as Tab[]) : []), ...(hasBody(pet.species) ? (['body'] as Tab[]) : [])]);
+  const tab = tabs.has(askedTab) ? askedTab : 'timeline';
+
+  const due = vaccines[0];
+  const dueIn = due ? daysBetween(today(), due.next_due_at!) : 0;
+  const next = upcoming[0];
+  const active = pet.status === 'ACTIVE';
+  const go = (path: string) => () => nav(`/pets/${id}/${path}`);
 
   return (
     <div className="page">
-      <PageHead title={pet.name} crumb={{ to: `/owners/${pet.owner_id}`, label: pet.owner_name }}>
-        <WaButton
-          phone={pet.owner_whatsapp || pet.owner_phone}
-          text={t('wa.pet', { owner: pet.owner_name, clinic: locale === 'ar' ? settings.name_ar : settings.name_en, pet: pet.name })}
-        />
+      <PageHead
+        title={pet.name}
+        crumb={{ to: `/owners/${pet.owner_id}`, label: pet.owner_name }}
+        lead={<PetAvatar photo={pet.photo_url} species={pet.species} />}
+        badge={pet.status !== 'ACTIVE' && <><StatusBadge ns="petStatus" value={pet.status} />{pet.deceased_at && <span className="muted small">{fmt.date(pet.deceased_at)}</span>}</>}
+        sub={<Meta items={[t(`species.${pet.species}`), pet.breed, t(`sex.${pet.sex}`), !!pet.is_neutered && t('pets.neutered')]} />}
+      >
+        {canIntake && active && <button className={`btn${canVisit ? '' : ' primary'}`} onClick={go('intake')}><Icon name="clipboard" /> {t('nav.intake')}</button>}
+        {canVisit && active && <button className="btn primary" onClick={go('visits/new')}><Icon name="plus" /> {t('nav.newVisit')}</button>}
         {/* Printouts and forms under one button (10 Nov 2026): the header had seven buttons in a row. */}
-        <MenuButton
+        <Menu
           icon="print"
           label={t('petRecord.printForms')}
           items={[
-            { icon: 'print', label: t('petRecord.printSummary'), onClick: () => nav(`/pets/${id}/print`) },
-            { icon: 'print', label: t('certificate.button'), onClick: () => nav(`/pets/${id}/certificate`) },
-            { icon: 'print', label: t('healthRecord.button'), onClick: () => nav(`/pets/${id}/health-record`) },
-            ...(pet.status === 'ACTIVE' ? [{ icon: 'file', label: t('blankReport.button'), onClick: () => nav(`/pets/${id}/blank-report`) }] : []),
-            { icon: 'qr', label: t('tag.button'), onClick: () => nav(`/pets/${id}/tag`) },
-            ...(canVisit ? [
-              { icon: 'file', label: t('docs.reportButton'), onClick: () => nav(`/pets/${id}/report`) },
-              { icon: 'clipboard', label: t('xray.button'), onClick: () => nav(`/pets/${id}/xray-request`) },
-              { icon: 'clipboard', label: t('labReq.button'), onClick: () => nav(`/pets/${id}/lab-request`) },
-            ] : []),
-            ...(pet.status === 'ACTIVE' ? [{ icon: 'edit', label: t('consent.button'), onClick: () => nav(`/pets/${id}/consent/new`) }] : []),
+            { icon: 'print', label: t('petRecord.printSummary'), onClick: go('print') },
+            canVisit && { icon: 'file', label: t('docs.reportButton'), onClick: go('report') },
+            { icon: 'syringe', label: t('certificate.button'), onClick: go('certificate') },
+            { icon: 'book', label: t('healthRecord.button'), onClick: go('health-record') },
+            canVisit && { icon: 'image', label: t('xray.button'), onClick: go('xray-request') },
+            canVisit && { icon: 'flask', label: t('labReq.button'), onClick: go('lab-request') },
+            active && { icon: 'sign', label: t('consent.button'), onClick: go('consent/new') },
+            active && { icon: 'clipboard', label: t('blankReport.button'), onClick: go('blank-report') },
+            { icon: 'qr', label: t('tag.button'), onClick: go('tag') },
           ]}
         />
-        <button className="btn" onClick={() => nav(`/pets/${id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>
-        {canIntake && pet.status === 'ACTIVE' && (
-          <button className={`btn${canVisit ? '' : ' primary'}`} onClick={() => nav(`/pets/${id}/intake`)}><Icon name="clipboard" /> {t('nav.intake')}</button>
-        )}
-        {canVisit && pet.status === 'ACTIVE' && (
-          <button className="btn primary" onClick={() => nav(`/pets/${id}/visits/new`)}><Icon name="plus" /> {t('nav.newVisit')}</button>
-        )}
+        <button className="btn" onClick={go('edit')}><Icon name="edit" /> {t('common.edit')}</button>
       </PageHead>
 
       <PetAlerts flags={pet.alert_flags} note={pet.alert_note} className="big" />
-      <div className={`record ${pet.status !== 'ACTIVE' ? 'greyed' : ''}`} style={{ gridTemplateColumns: 'auto 1fr' }}>
-        <PetAvatar photo={pet.photo_url} species={pet.species} />
+
+      <dl className="strip">
         <div>
-          <div className="row">
-            <b style={{ fontSize: 18 }}>{t(`species.${pet.species}`)}{pet.breed ? ` · ${pet.breed}` : ''}</b>
-            <StatusBadge ns="petStatus" value={pet.status} />
-            {pet.status === 'DECEASED' && pet.deceased_at && <span className="muted small">{fmt.date(pet.deceased_at)}</span>}
-          </div>
-          <div className="facts">
-            <div><span>{t('pets.sex')}</span><b>{t(`sex.${pet.sex}`)}{pet.is_neutered ? ` · ${t('pets.neutered')}` : ''}</b></div>
-            <div>
-              <span>{t('pets.age')}</span>
-              <b>{age ? `${t('pets.ageValue', { y: age.years, m: age.months })}${pet.dob_is_estimate ? ` (${t('pets.dobEstimate')})` : ''}` : '—'}</b>
-            </div>
-            <div><span>{t('pets.dob')}</span><b>{fmt.date(pet.date_of_birth)}</b></div>
-            <div><span>{t('pets.color')}</span><b>{pet.color || '—'}</b></div>
-            {hasCharts(pet.species) && <div><span>{t('pets.eyeColor')}</span><b>{pet.eye_color ? t(`eyeColor.${pet.eye_color}`) : '—'}</b></div>}
-            <div><span>{t('pets.microchip')}</span><b className="ltr num">{pet.microchip_no || '—'}</b></div>
-            <div><span>{t('pets.lastWeight')}</span><b className="num">{weight ? `${fmt.num(weight.weight_kg, 2)} ${t('common.kg')}` : '—'}</b></div>
-            <div><span>{t('pets.owner')}</span><b><a href={`#/owners/${pet.owner_id}`}>{pet.owner_name}</a> <OwnerCode code={pet.owner_code} ownerId={pet.owner_id} /> <span className="ltr muted small">{pet.owner_phone}</span></b></div>
-          </div>
-          {pet.notes && <p className="note" style={{ marginTop: 12, marginBottom: 0 }}>{pet.notes}</p>}
-          {upcoming.length > 0 && (
-            <p className="small muted" style={{ marginBottom: 0 }}>
-              {t('petRecord.upcoming')}: {upcoming.map((a) => `${fmt.dateTime(a.scheduled_at)} (${t(`visitType.${a.type}`)})`).join(' · ')}
-            </p>
-          )}
+          <dt>{t('pets.age')}</dt>
+          <dd>{age ? t('pets.ageValue', { y: age.years, m: age.months }) : '—'}</dd>
+          <dd className="sub">{pet.date_of_birth ? <Meta items={[fmt.date(pet.date_of_birth), !!pet.dob_is_estimate && t('pets.dobEstimate')]} /> : ''}</dd>
         </div>
-      </div>
+        <div>
+          <dt>{t('pets.lastWeight')}</dt>
+          <dd>{weight ? `${fmt.num(weight.weight_kg, 2)} ${t('common.kg')}` : '—'}</dd>
+          <dd className="sub">{weight ? fmt.date(weight.visited_at) : ''}</dd>
+        </div>
+        <div className={due && dueIn < 0 ? 'hot' : ''}>
+          <dt>{t('petRecord.nextVaccine')}</dt>
+          <dd>{due ? <bdi>{due.vaccine}</bdi> : '—'}</dd>
+          <dd className="sub">{due ? (dueIn < 0 ? t('dashboard.overdue', { n: -dueIn }) : dueIn === 0 ? t('dashboard.dueToday') : fmt.date(due.next_due_at)) : t('petRecord.noVaccinations')}</dd>
+        </div>
+        <div>
+          <dt>{t('petRecord.nextAppt')}</dt>
+          <dd>{next ? fmt.weekday(next.scheduled_at) : '—'}</dd>
+          <dd className="sub">{next ? <Meta items={[fmt.time(next.scheduled_at), t(`visitType.${next.type}`)]} /> : t('petRecord.noneBooked')}</dd>
+        </div>
+      </dl>
 
       <PetPackagesPanel petId={id} />
 
-      <div className="tabs" role="tablist">
-        {tabs.map((k) => (
-          <button key={k} role="tab" className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>
-            {t(`petRecord.${k}`)}
-          </button>
-        ))}
+      <div className="panel">
+        <div ref={tabsRef} className="tabs grouped" role="tablist" aria-label={t('petRecord.record')}>
+          {TAB_GROUPS.map(([g, list]) => {
+            const shown = list.filter((k) => tabs.has(k));
+            return shown.length > 0 && (
+              <div key={g} className="tab-group" role="presentation">
+                <span className="tab-label">{t(`petRecord.group.${g}`)}</span>
+                <div>
+                  {shown.map((k) => (
+                    <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k }, { replace: true })}>{t(`petRecord.${k}`)}</button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
-      <div key={tab} className="tab-enter">
-        {tab === 'timeline' && <Timeline petId={id} />}
-        {tab === 'vaccinations' && <Vaccinations petId={id} />}
-        {tab === 'prescriptions' && <RxArchive petId={id} />}
-        {tab === 'weight' && <WeightChart petId={id} />}
-        {tab === 'exam' && <PetExamTab petId={id} />}
-        {tab === 'labs' && <LabsTab petId={id} />}
-        {tab === 'requests' && <RequestsTab petId={id} active={pet.status === 'ACTIVE'} />}
-        {tab === 'files' && <Files petId={id} />}
-        {tab === 'dental' && <DentalTab pet={pet} />}
-        {tab === 'vision' && <VisionTab pet={pet} />}
-        {tab === 'body' && <BodyTab pet={pet} />}
+
+      <div className={WIDE.has(tab) ? 'stack' : 'with-aside'}>
+        <div className="stack">
+          <div className="panel">
+            <div key={tab} className="tab-enter">
+              {tab === 'timeline' && <Timeline petId={id} />}
+              {tab === 'vaccinations' && <Vaccinations petId={id} />}
+              {tab === 'prescriptions' && <RxArchive petId={id} />}
+              {tab === 'weight' && <WeightChart petId={id} />}
+              {tab === 'exam' && <PetExamTab petId={id} />}
+              {tab === 'labs' && <LabsTab petId={id} />}
+              {tab === 'requests' && <RequestsTab petId={id} active={active} />}
+              {tab === 'files' && <Files petId={id} />}
+              {tab === 'dental' && <DentalTab pet={pet} />}
+              {tab === 'vision' && <VisionTab pet={pet} />}
+              {tab === 'body' && <BodyTab pet={pet} />}
+            </div>
+          </div>
+        </div>
+
+        {!WIDE.has(tab) && <aside className="stack">
+          {pet.notes && <p className="note warn">{pet.notes}</p>}
+          <Section title={t('pets.owner')} icon="users">
+            <div>
+              <a href={`#/owners/${pet.owner_id}`}><b><bdi>{pet.owner_name}</bdi></b></a> <OwnerCode code={pet.owner_code} ownerId={pet.owner_id} />
+              <div className="muted num"><bdi>{pet.owner_phone}</bdi></div>
+            </div>
+            <div className="row fill">
+              <a className="btn" href={telUrl(pet.owner_phone)}><Icon name="phone" /> {t('common.call')}</a>
+              <WaButton
+                phone={pet.owner_whatsapp || pet.owner_phone}
+                text={t('wa.pet', { owner: pet.owner_name, clinic: locale === 'ar' ? settings.name_ar : settings.name_en, pet: pet.name })}
+              />
+            </div>
+          </Section>
+          {(pet.color || pet.eye_color || pet.microchip_no || upcoming.length > 1) && (
+            <Section title={t('petRecord.details')} icon="file">
+              <Facts className="one" items={[
+                [t('pets.color'), pet.color],
+                hasCharts(pet.species) && !!pet.eye_color && [t('pets.eyeColor'), t(`eyeColor.${pet.eye_color}`)],
+                !!pet.microchip_no && [t('pets.microchip'), <bdi className="code">{pet.microchip_no}</bdi>],
+                upcoming.length > 1 && [t('petRecord.upcoming'), <>{upcoming.map((a) => <div key={a.id}><Meta items={[fmt.dateTime(a.scheduled_at), t(`visitType.${a.type}`)]} /></div>)}</>],
+              ]} />
+            </Section>
+          )}
+        </aside>}
       </div>
     </div>
   );
 }
 
+/** Newest first. Every visit reads in the same order: what was found, why they came, vitals, treatment, drugs, vaccines, follow-up. */
 function Timeline({ petId }: { petId: string }) {
   const { t, fmt, canVisit, canIntake } = useApp();
   const nav = useNavigate();
   const visits = useQuery(() => petVisits(petId), [petId]);
   if (!visits.length) return <p className="empty">{t('petRecord.noVisits')}</p>;
   return (
-    <ul className="tl">
+    <ol className="tl">
       {visits.map((v) => {
         const invId = v.invoice_id ?? visitInvoice(v.id);
+        const vitals = [
+          v.weight_kg != null && `${fmt.num(v.weight_kg, 2)} ${t('common.kg')}`,
+          v.temperature_c != null && `${fmt.num(v.temperature_c, 1)} ${t('common.celsius')}`,
+          v.heart_rate != null && `${t('petRecord.heart')} ${v.heart_rate}/min`,
+          v.resp_rate != null && `${t('petRecord.breathing')} ${v.resp_rate}/min`,
+        ].filter(Boolean);
+        const intake = v.intake_at && (v.history || v.intake_notes);
         return (
-          <li key={v.id}>
+          <li key={v.id} className={v.type === 'EMERGENCY' ? 'emergency' : ''}>
             <div className="when">
               <b>{fmt.date(v.visited_at)}</b>
-              <span>{fmt.time(v.visited_at)}{v.vet_name ? ` · ${v.vet_name}` : ''}</span>
+              <span>{fmt.time(v.visited_at)}</span>
+              {v.vet_name && <span><bdi>{v.vet_name}</bdi></span>}
             </div>
             <div className="body">
-              <div className="row">
-                <Badge kind={v.type === 'EMERGENCY' ? 'bad' : v.type === 'SURGERY' ? 'warn' : 'info'}>{t(`visitType.${v.type}`)}</Badge>
-                {v.stage !== 'DONE' && <Badge kind="warn">{t(`intake.stage.${v.stage}`)}</Badge>}
-                {v.diagnosis && <b>{v.diagnosis}</b>}
-                <span className="spacer" />
-                {invId ? (
-                  <button className="btn ghost sm" onClick={() => nav(`/invoices/${invId}`)}><Icon name="receipt" /> {t('petRecord.invoiced')}</button>
-                ) : (
-                  <button className="btn ghost sm" onClick={() => nav(`/invoices/new?visit=${v.id}`)}><Icon name="receipt" /> {t('petRecord.createInvoice')}</button>
+              <div className="head">
+                <div className="main-col">
+                  <div className="row tight">
+                    <Badge kind={v.type === 'EMERGENCY' ? 'bad' : v.type === 'SURGERY' ? 'warn' : 'info'}>{t(`visitType.${v.type}`)}</Badge>
+                    {v.stage !== 'DONE' && <Badge kind="warn">{t(`intake.stage.${v.stage}`)}</Badge>}
+                  </div>
+                  {v.diagnosis && <h3><bdi>{v.diagnosis}</bdi></h3>}
+                </div>
+                <div className="row nowrap">
+                  <button className="btn ghost sm" onClick={() => nav(invId ? `/invoices/${invId}` : `/invoices/new?visit=${v.id}`)}>
+                    <Icon name="receipt" /> {invId ? t('petRecord.invoiced') : t('petRecord.createInvoice')}
+                  </button>
+                  {v.prescriptions.length > 0 && <button className="btn ghost sm" onClick={() => nav(`/visits/${v.id}/prescription`)}><Icon name="print" /> {t('rxSheet.button')}</button>}
+                  {(canVisit || (canIntake && v.stage === 'WAITING')) && <button className="btn ghost sm" onClick={() => nav(v.stage === 'WAITING' ? `/visits/${v.id}/intake` : `/visits/${v.id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>}
+                </div>
+              </div>
+              <dl className="kv">
+                {v.complaint && <div><dt>{t('visits.complaint')}</dt><dd><bdi>{v.complaint}</bdi></dd></div>}
+                {intake && (
+                  <div>
+                    <dt>{t('intake.section')}</dt>
+                    <dd>
+                      {[v.history, v.intake_notes].filter(Boolean).map((x) => <div key={x}><bdi>{x}</bdi></div>)}
+                      <div className="faint small"><Meta items={[v.intake_by_name, v.urgency && v.urgency !== 'ROUTINE' && t(`urgency.${v.urgency}`)]} /></div>
+                    </dd>
+                  </div>
                 )}
-                {v.prescriptions.length > 0 && <button className="btn ghost sm" onClick={() => nav(`/visits/${v.id}/prescription`)}><Icon name="print" /> {t('rxSheet.button')}</button>}
-                {(canVisit || (canIntake && v.stage === 'WAITING')) && <button className="btn ghost sm" onClick={() => nav(v.stage === 'WAITING' ? `/visits/${v.id}/intake` : `/visits/${v.id}/edit`)}><Icon name="edit" /> {t('common.edit')}</button>}
-              </div>
-              {v.complaint && <p><span className="muted">{t('visits.complaint')}:</span> {v.complaint}</p>}
-              {v.intake_at && (v.history || v.intake_notes) && (
-                <p className="small">
-                  <span className="muted">🩺 {t('intake.section')} ({v.intake_by_name ?? '—'}{v.urgency && v.urgency !== 'ROUTINE' ? ` · ${t(`urgency.${v.urgency}`)}` : ''}):</span>{' '}
-                  {[v.history, v.intake_notes].filter(Boolean).join(' · ')}
-                </p>
-              )}
-              <div className="kv">
-                {v.weight_kg != null && <span>⚖ {fmt.num(v.weight_kg, 2)} {t('common.kg')}</span>}
-                {v.temperature_c != null && <span>🌡 {fmt.num(v.temperature_c, 1)} {t('common.celsius')}</span>}
-                {v.heart_rate != null && <span>♥ {v.heart_rate}/min</span>}
-                {v.resp_rate != null && <span>🫁 {v.resp_rate}/min</span>}
-                {v.follow_up_at && <span>↻ {t('visits.followUp')}: {fmt.dateTime(v.follow_up_at)}</span>}
-              </div>
-              <ExamSummary v={v} />
-              {v.treatment_notes && <p className="small">{v.treatment_notes}</p>}
-              {(v.prescriptions.length > 0 || v.vaccinations.length > 0) && (
-                <ul className="rx">
-                  {v.prescriptions.map((r) => (
-                    <li key={r.id}>💊 <b>{r.drug}</b> {[r.dose, r.frequency, r.duration_days ? `${r.duration_days} ${t('common.days')}` : null, r.instructions].filter(Boolean).join(' · ')}</li>
-                  ))}
-                  {v.vaccinations.map((x) => (
-                    <li key={x.id}>💉 <b>{x.vaccine}</b> · {t('petRecord.nextDue')} {fmt.date(x.next_due_at)}{x.batch_no ? ` · ${t('petRecord.batch')} ${x.batch_no}` : ''}</li>
-                  ))}
-                </ul>
-              )}
+                {vitals.length > 0 && <div><dt>{t('petRecord.vitals')}</dt><dd className="num"><Meta items={vitals} /></dd></div>}
+                {examParts(v, t).length > 0 && <div><dt>{t('exam.title')}</dt><dd><ExamSummary v={v} /></dd></div>}
+                {v.treatment_notes && <div><dt>{t('visits.treatment')}</dt><dd className="pre"><bdi>{v.treatment_notes}</bdi></dd></div>}
+                {v.prescriptions.length > 0 && (
+                  <div>
+                    <dt>{t('visits.prescriptions')}</dt>
+                    <dd>{v.prescriptions.map((r) => (
+                      <div key={r.id}><b><bdi>{r.drug}</bdi></b> <Meta className="muted" items={[r.dose, r.frequency, r.duration_days && `${r.duration_days} ${t('common.days')}`, r.instructions]} /></div>
+                    ))}</dd>
+                  </div>
+                )}
+                {v.vaccinations.length > 0 && (
+                  <div>
+                    <dt>{t('petRecord.vaccinations')}</dt>
+                    <dd>{v.vaccinations.map((x) => (
+                      <div key={x.id}><b><bdi>{x.vaccine}</bdi></b> <Meta className="muted" items={[`${t('petRecord.nextDue')} ${fmt.date(x.next_due_at)}`, x.batch_no && `${t('petRecord.batch')} ${x.batch_no}`]} /></div>
+                    ))}</dd>
+                  </div>
+                )}
+                {v.follow_up_at && <div><dt>{t('visits.followUp')}</dt><dd>{fmt.dateTime(v.follow_up_at)}</dd></div>}
+              </dl>
             </div>
           </li>
         );
       })}
-    </ul>
+    </ol>
   );
 }
 
@@ -214,7 +290,7 @@ function Vaccinations({ petId }: { petId: string }) {
         <thead>
           <tr>
             <th>{t('visits.vaccine')}</th>
-            <th>{t('petRecord.administered')}</th>
+            <th className="hide-sm">{t('petRecord.administered')}</th>
             <th>{t('petRecord.nextDue')}</th>
             <th className="hide-sm">{t('petRecord.batch')}</th>
             <th className="r" />
@@ -227,8 +303,8 @@ function Vaccinations({ petId }: { petId: string }) {
             const n = x.next_due_at ? daysBetween(d, x.next_due_at) : null;
             return (
               <tr key={x.id} className={latest ? '' : 'greyed'}>
-                <td><b>{x.vaccine}</b> {latest && <Badge>{t('petRecord.latest')}</Badge>}</td>
-                <td>{fmt.date(x.administered_at)}</td>
+                <td><b>{x.vaccine}</b> {latest && <Badge>{t('petRecord.latest')}</Badge>}<div className="only-sm muted small">{t('petRecord.administered')} {fmt.date(x.administered_at)}</div></td>
+                <td className="hide-sm">{fmt.date(x.administered_at)}</td>
                 <td>
                   {fmt.date(x.next_due_at)}{' '}
                   {latest && n != null && n <= 7 && <Badge kind={n < 0 ? 'bad' : 'warn'}>{n < 0 ? t('dashboard.overdue', { n: -n }) : n === 0 ? t('dashboard.dueToday') : t('dashboard.dueIn', { n })}</Badge>}
@@ -244,7 +320,7 @@ function Vaccinations({ petId }: { petId: string }) {
                       onSent={() => markVaccinationReminded(x.id)}
                     />
                   )}
-                  {x.reminder_sent_at && <div className="faint small">✓ {fmt.date(x.reminder_sent_at)}</div>}
+                  {x.reminder_sent_at && <div className="sent"><Icon name="check" /> {fmt.date(x.reminder_sent_at)}</div>}
                 </td>
               </tr>
             );
@@ -266,18 +342,18 @@ function WeightChart({ petId }: { petId: string }) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 20, bottom: 8, left: 0 }}>
             <CartesianGrid stroke="var(--rule)" vertical={false} />
-            <XAxis dataKey="x" type="number" scale="time" domain={['dataMin', 'dataMax']} reversed={locale === 'ar'} tickFormatter={(v) => fmt.date(new Date(v).toISOString())} stroke="var(--ink-3)" fontSize={12} />
-            <YAxis orientation={locale === 'ar' ? 'right' : 'left'} stroke="var(--ink-3)" fontSize={12} width={44} domain={['auto', 'auto']} unit="" />
+            <XAxis dataKey="x" type="number" scale="time" domain={['dataMin', 'dataMax']} reversed={locale === 'ar'} tickFormatter={(v) => fmt.date(new Date(v).toISOString())} stroke="var(--ink-3)" fontSize={13} />
+            <YAxis orientation={locale === 'ar' ? 'right' : 'left'} stroke="var(--ink-3)" fontSize={13} width={44} domain={['auto', 'auto']} unit="" />
             <Tooltip
               labelFormatter={(v) => fmt.date(new Date(Number(v)).toISOString())}
               formatter={(v) => [`${fmt.num(Number(v), 2)} ${t('common.kg')}`, '']}
-              contentStyle={{ background: 'var(--bg)', border: '1px solid var(--rule-2)', borderRadius: 4 }}
+              contentStyle={{ background: 'var(--bg)', border: '1px solid var(--rule-2)', borderRadius: 6, color: 'var(--ink)' }}
             />
             <Line type="monotone" dataKey="kg" stroke="var(--accent)" strokeWidth={2} dot={{ r: 4, fill: 'var(--accent)' }} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <table className="t" style={{ marginTop: 10 }}>
+      <table className="t">
         <tbody>
           {[...pts].reverse().map((p) => (
             <tr key={p.visited_at}><td>{fmt.date(p.visited_at)}</td><td className="r num">{fmt.num(p.weight_kg, 2)} {t('common.kg')}</td></tr>
@@ -326,29 +402,28 @@ function Files({ petId }: { petId: string }) {
   return (
     <div>
       {consents.length > 0 && (
-        <section className="section consents">
-          <header><h2>✍ {t('consent.forms')}</h2><span className="count">{consents.length}</span></header>
+        <section className="consents">
+          <h3>{t('consent.forms')}</h3>
           <ul className="list">
             {consents.map((c) => (
-              <li key={c.id} className="link" onClick={() => nav(`/consents/${c.id}`)}>
+              <li key={c.id} className="link" {...rowProps(() => nav(`/consents/${c.id}`))}>
                 <div className="main-col">
                   <b>{c.procedure}</b>
-                  <div className="sub">{c.signed_at ? `${fmt.dateTime(c.signed_at)} · ${c.signer_name ?? ''}` : fmt.dateTime(c.sent_at ?? c.created_at)}</div>
+                  <div className="sub"><Meta items={c.signed_at ? [fmt.dateTime(c.signed_at), c.signer_name] : [fmt.dateTime(c.sent_at ?? c.created_at)]} /></div>
                 </div>
                 <Badge kind={c.status === 'SIGNED' ? 'ok' : c.status === 'RECEIVED' ? 'info' : c.status === 'AWAITING' ? 'warn' : undefined}>{t(`consent.status.${c.status}`)}</Badge>
-                <Icon name="print" />
               </li>
             ))}
           </ul>
         </section>
       )}
-      <div className="row" style={{ margin: '14px 0' }}>
+      <div className="row upload">
         <Field label={t('petRecord.kind')}>
           <select value={kind} onChange={(e) => setKind(e.target.value as AttachmentKind)}>
             {ATTACHMENT_KINDS.map((k) => <option key={k} value={k}>{t(`attachmentKind.${k}`)}</option>)}
           </select>
         </Field>
-        <button className="btn primary" style={{ alignSelf: 'flex-end' }} onClick={upload}><Icon name="file" /> {t('petRecord.upload')}</button>
+        <button className="btn primary" onClick={upload}><Icon name="upload" /> {t('petRecord.upload')}</button>
       </div>
       {files.length === 0 && <p className="empty">{t('petRecord.noFiles')}</p>}
       {/* Files side by side as document tiles (like large icons in Windows), not one wide row each (14 Nov 2026). */}
@@ -372,10 +447,10 @@ function Files({ petId }: { petId: string }) {
                 <span className="file-thumb">
                   {isImage(a) && thumbs[a.id] ? <img src={thumbs[a.id]!} alt="" /> : <DocIcon name={a.file_name} />}
                   {fetching === a.id && <span className="file-busy">…</span>}
-                  {!here && <span className="file-cloud" title={t('petRecord.onServer')}>☁</span>}
+                  {!here && <span className="file-cloud" title={t('petRecord.onServer')}><Icon name="cloud" /></span>}
                 </span>
                 <span className="file-name" dir="auto">{a.file_name}</span>
-                <span className="file-sub">{t(`attachmentKind.${a.kind}`)} · {fmt.date(a.created_at)}</span>
+                <span className="file-sub"><Meta items={[t(`attachmentKind.${a.kind}`), fmt.date(a.created_at)]} /></span>
                 <span className="file-sub" dir="ltr">{Math.max(1, Math.round((a.size_bytes ?? 0) / 1024))} KB</span>
               </button>
             </li>
@@ -407,13 +482,13 @@ export function PetSummaryPrint() {
       else if (m.part === 'EYES') where = t('vision.general');
       else if (m.chart === 'VISION') {
         const [side, part] = m.part.split('.');
-        where = `${t(`vision.part.${part}`)} · ${t(`vision.short${side}`)}`;
+        where = `${t(`vision.part.${part}`)}, ${t(`vision.short${side}`)}`;
       } else {
         const td = toothById(pet.species as Animal, m.part);
         where = td ? `${m.part} ${t(td.deciduous ? 'dental.toothNameBaby' : 'dental.toothName', { where: t(`dental.where.${td.jaw}_${td.side}`), kind: t(`dental.kind.${td.type}${td.ordinal}`) })}` : t(`dental.soft.${m.part}.name`);
       }
       const ns = m.chart === 'BODY' ? 'bodyCond' : m.chart === 'VISION' ? 'eyeCond' : /^\d/.test(m.part) ? 'toothCond' : 'softCond';
-      const what = [splitConditions(m.conditions).map((c) => t(`${ns}.${c}`)).join(', '), m.severity ? t(`charts.sev${m.severity}`) : '', m.notes ?? ''].filter(Boolean).join(' · ');
+      const what = [splitConditions(m.conditions).map((c) => t(`${ns}.${c}`)).join(', '), m.severity ? t(`charts.sev${m.severity}`) : '', m.notes ?? ''].filter(Boolean).join(', ');
       return { id: m.id, chart: m.chart, where, what };
     })
     : [];
@@ -422,7 +497,7 @@ export function PetSummaryPrint() {
   const latestVacc = vacc.filter((x) => (seen.has(x.vaccine_type_id) ? false : (seen.add(x.vaccine_type_id), true)));
   return (
     <div className="page">
-      <div className="row no-print" style={{ marginBottom: 14 }}>
+      <div className="row no-print print-bar">
         <button className="btn" onClick={() => nav(-1)}>{t('app.back')}</button>
         <button className="btn primary" onClick={() => platform.print()}><Icon name="print" /> {t('common.print')}</button>
         <SavePdfButton owner={pet.owner_name} pet={pet.name} doc={t('petRecord.summaryTitle')} />
@@ -439,9 +514,9 @@ export function PetSummaryPrint() {
           <h2 style={{ marginBottom: 6 }}>{t('petRecord.summaryTitle')} — {pet.name}</h2>
           <table>
             <tbody>
-              <tr><td>{t('pets.species')}</td><td>{t(`species.${pet.species}`)}{pet.breed ? ` · ${pet.breed}` : ''}</td><td>{t('pets.sex')}</td><td>{t(`sex.${pet.sex}`)}{pet.is_neutered ? ` · ${t('pets.neutered')}` : ''}</td></tr>
+              <tr><td>{t('pets.species')}</td><td>{t(`species.${pet.species}`)}{pet.breed ? `, ${pet.breed}` : ''}</td><td>{t('pets.sex')}</td><td>{t(`sex.${pet.sex}`)}{pet.is_neutered ? `, ${t('pets.neutered')}` : ''}</td></tr>
               <tr><td>{t('pets.dob')}</td><td>{fmt.date(pet.date_of_birth)}{age ? ` (${t('pets.ageValue', { y: age.years, m: age.months })})` : ''}</td><td>{t('pets.microchip')}</td><td className="ltr">{pet.microchip_no || '—'}</td></tr>
-              <tr><td>{t('pets.owner')}</td><td>{pet.owner_name}{shownCode(pet.owner_code) ? ` · ${pet.owner_code}` : ''}</td><td>{t('owners.phone')}</td><td className="ltr">{pet.owner_phone}</td></tr>
+              <tr><td>{t('pets.owner')}</td><td>{pet.owner_name}{shownCode(pet.owner_code) ? `, ${pet.owner_code}` : ''}</td><td>{t('owners.phone')}</td><td className="ltr">{pet.owner_phone}</td></tr>
             </tbody>
           </table>
           <h3 style={{ margin: '12px 0 4px' }}>{t('petRecord.vaccinations')}</h3>
@@ -453,7 +528,7 @@ export function PetSummaryPrint() {
             <>
               <h3 style={{ margin: '12px 0 4px' }}>{t('petRecord.chartFindings')}</h3>
               <table>
-                <tbody>{findings.map((f) => <tr key={f.id}><td>{f.chart === 'DENTAL' ? '🦷' : f.chart === 'VISION' ? '👁' : '🐾'} {f.where}</td><td>{f.what}</td></tr>)}</tbody>
+                <tbody>{findings.map((f) => <tr key={f.id}><td>{f.where}</td><td>{f.what}</td></tr>)}</tbody>
               </table>
             </>
           )}
@@ -465,7 +540,7 @@ export function PetSummaryPrint() {
                 <tr key={v.id}>
                   <td>{fmt.date(v.visited_at)}</td>
                   <td>{t(`visitType.${v.type}`)}</td>
-                  <td>{v.diagnosis || v.complaint || '—'}{v.prescriptions.length ? ` · 💊 ${v.prescriptions.map((r) => r.drug).join(', ')}` : ''}</td>
+                  <td>{v.diagnosis || v.complaint || '—'}{v.prescriptions.length ? `, ${v.prescriptions.map((r) => r.drug).join(', ')}` : ''}</td>
                   <td className="r">{v.weight_kg != null ? fmt.num(v.weight_kg, 2) : ''}</td>
                 </tr>
               ))}

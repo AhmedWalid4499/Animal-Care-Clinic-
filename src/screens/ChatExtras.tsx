@@ -80,7 +80,7 @@ export function MentionPicker({ options, active, onPick }: { options: MentionOpt
           {/* mousedown, not click: the message box keeps the focus and the caret. */}
           <button type="button" className={i === active ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); onPick(o); }}>
             {o.id === EVERYONE ? <span className="pavatar s-sm group clinic"><Icon name="users" /></span> : <PersonAvatar user={o.user} size="sm" />}
-            <span><b>{o.name}</b>{o.id === EVERYONE && <span className="muted small"> · {t('chat.everyoneHint')}</span>}</span>
+            <span><b>{o.name}</b>{o.id === EVERYONE && <span className="muted small"> {t('chat.everyoneHint')}</span>}</span>
           </button>
         </li>
       ))}

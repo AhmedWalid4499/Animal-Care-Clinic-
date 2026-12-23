@@ -52,12 +52,12 @@ export function PetExamTab({ petId }: { petId: string }) {
           { key: 'sys', name: t('exam.systolic'), colour: 'var(--accent)' }, { key: 'dia', name: t('exam.diastolic'), colour: 'var(--ink-3)' },
         ]} />
       </div>
-      <h3 style={{ marginTop: 18 }}>{t('exam.findings')}</h3>
+      <h3>{t('exam.findings')}</h3>
       <div className="tablewrap">
         <table className="t exam-table">
           <thead>
             <tr>
-              <th>{t('visits.date')}</th><th>{t('visits.temperature')}</th><th>♥</th><th>{t('exam.bpShort')}</th>
+              <th>{t('visits.date')}</th><th>{t('visits.temperature')}</th><th>{t('intake.heartRate')}</th><th>{t('exam.bpShort')}</th>
               <th>{t('exam.mucous_membrane.short')}</th><th>{t('exam.eyes')}</th><th>{t('exam.skinCoat')}</th><th>{t('exam.glands.label')}</th>
               <th>{t('exam.anal_glands.label')}</th><th>{t('exam.nails.label')}</th><th>{t('exam.fleas_ticks.label')}</th>
             </tr>
@@ -68,7 +68,7 @@ export function PetExamTab({ petId }: { petId: string }) {
               const cell = (flag: boolean, text: string | null) => <td className={flag ? 'flag' : ''}>{text ?? '—'}</td>;
               return (
                 <tr key={r.id}>
-                  <td className="nowrap">{fmt.date(r.visited_at)}<div className="faint small">{t(`visitType.${r.type}`)}{r.vet_name ? ` · ${r.vet_name}` : ''}</div></td>
+                  <td className="nowrap">{fmt.date(r.visited_at)}<div className="faint small">{t(`visitType.${r.type}`)}{r.vet_name ? `, ${r.vet_name}` : ''}</div></td>
                   <td className="num">{r.temperature_c != null ? fmt.num(r.temperature_c, 1) : '—'}</td>
                   <td className="num">{r.heart_rate ?? '—'}</td>
                   <td className="num nowrap">{r.bp_systolic != null ? `${r.bp_systolic}${r.bp_diastolic != null ? `/${r.bp_diastolic}` : ''}` : '—'}</td>

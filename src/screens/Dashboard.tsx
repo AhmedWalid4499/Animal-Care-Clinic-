@@ -1,20 +1,20 @@
-// Dashboard (redone 14 Nov 2026 at Ahmed's request: "confusing", make it clear). Three parts, top to bottom:
-//  1. hello + one search box + four big buttons for what the clinic does most;
-//  2. "Needs attention": one short list, one sentence and one button per thing to do now (lost pet alerts, patients
-//     waiting, late in-patient treatments, reminders to send, stock, unpaid invoices) — or "all clear";
-//  3. today's schedule next to the vet's queue.
-// Nothing is shown twice: the counters and the separate vaccination list of the 7 Nov version are gone (the
-// vaccinations due are one row here and a full list in Reminders).
-import { useState, type ReactNode } from 'react';
+// Dashboard (redesigned 22 Dec 2026). The day in the order it is worked:
+//  1. what you came to start (one row of buttons);
+//  2. left, today: who is waiting for the vet, then today's appointments;
+//  3. right, "Needs attention": one line and one button per thing to do now (lost pets, late in-patient treatments,
+//     booking requests, signed forms, reminders, stock, unpaid invoices), the most urgent first, or "all clear".
+// Search and "+ New" are in the top bar of every screen. Nothing is shown twice.
+import { type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import {
-  appointmentsBetween, bookingRequests, consentsToCheck, dueVaccinations, expiringStock, getSettings, lowDrugs, lowStock, markAppointmentReminded, newFoundCount, openBalance, quickSearch,
+  appointmentsBetween, bookingRequests, consentsToCheck, dueVaccinations, expiringStock, getSettings, lowDrugs, lowStock, markAppointmentReminded, newFoundCount, openBalance,
   waitingQueue, wardBoard,
 } from '../db/repo';
 import { addDays, daysBetween, startOfDayIso, today } from '../lib/dates';
-import { Badge, Icon, StatusBadge, WaButton, speciesEmoji } from '../components/ui';
-import { QueueSection } from './IntakeForm';
+import { Badge, Icon, Meta, PetAvatar, Section, StatusBadge, WaButton, rowProps } from '../components/ui';
+import { PageHead } from '../components/Layout';
+import { QueueSection, useNow } from './IntakeForm';
 import { remindersLeft } from './Reminders';
 import { apptPet, apptWaText, useHoursLabel, useWorkingHours } from './Appointments';
 import { hoursOn } from '../lib/hours';
@@ -23,10 +23,7 @@ const greeting = (h = new Date().getHours()) => (h < 12 ? 'login.morning' : h < 
 
 function Quick({ icon, label, onClick, primary }: { icon: string; label: string; onClick: () => void; primary?: boolean }) {
   return (
-    <button type="button" className={`quick-btn${primary ? ' primary' : ''}`} onClick={onClick}>
-      <span className="ic"><Icon name={icon} /></span>
-      <span className="lbl">{label}</span>
-    </button>
+    <button type="button" className={`btn quick-btn${primary ? ' primary' : ''}`} onClick={onClick}><Icon name={icon} /> {label}</button>
   );
 }
 
@@ -36,12 +33,12 @@ function Attn({ icon, tone, title, sub, action, onAction, className }: {
 }) {
   return (
     <li className={`attn-row ${tone} ${className ?? ''}`}>
-      <span className="attn-ic" aria-hidden>{icon}</span>
+      <span className="attn-ic"><Icon name={icon} /></span>
       <div className="main-col">
         <b>{title}</b>
         {sub ? <div className="sub">{sub}</div> : null}
+        <button type="button" className={`btn sm ${tone === 'bad' ? 'primary' : ''}`} onClick={onAction}>{action}</button>
       </div>
-      <button type="button" className={`btn sm ${tone === 'bad' ? 'primary' : ''}`} onClick={onAction}>{action}</button>
     </li>
   );
 }
@@ -49,8 +46,6 @@ function Attn({ icon, tone, title, sub, action, onAction, className }: {
 export function Dashboard() {
   const { t, fmt, canVisit, canIntake, locale, user } = useApp();
   const nav = useNavigate();
-  const [q, setQ] = useState('');
-  const hits = useQuery(() => quickSearch(q), [q]);
   const d = today();
   const appts = useQuery(() => appointmentsBetween(startOfDayIso(d), startOfDayIso(addDays(d, 1))), [d]);
   const due = useQuery(() => dueVaccinations(7));
@@ -68,7 +63,7 @@ export function Dashboard() {
   const clinic = locale === 'ar' ? settings.name_ar : settings.name_en;
   const hoursToday = hoursOn(useWorkingHours(), d);
   const hoursLabel = useHoursLabel();
-  const now = Date.now();
+  const now = useNow();
   const next = appts.find((a) => a.status === 'SCHEDULED' && new Date(a.scheduled_at).getTime() >= now - 15 * 60_000);
   const late = ward.reduce((s, r) => s + r.tasks.filter((x) => x.status === 'DUE' && new Date(x.due_at).getTime() < now - 10 * 60_000).length, 0);
   const firstName = (user?.name ?? '').replace(/^(dr\.?|د\.?)\s+/i, '').split(/\s+/)[0];
@@ -81,133 +76,103 @@ export function Dashboard() {
 
   const rows: ReactNode[] = [];
   if (foundNew > 0) {
-    rows.push(<Attn key="found" className="found-banner" icon="🚨" tone="bad" title={t('lostFound.dashboard', { n: foundNew })} action={t('dashboard.foundBtn')} onAction={() => nav('/lost-found')} />);
+    rows.push(<Attn key="found" className="found-banner" icon="siren" tone="bad" title={t('lostFound.dashboard', { n: foundNew })} action={t('dashboard.foundBtn')} onAction={() => nav('/lost-found')} />);
   }
   if (late > 0) {
-    rows.push(<Attn key="ward" className="attn-ward" icon="⏰" tone="bad" title={t('dashboard.wardLate', { n: late })} sub={t('dashboard.wardSub', { n: ward.length })} action={t('dashboard.openWard')} onAction={() => nav('/ward')} />);
+    rows.push(<Attn key="ward" className="attn-ward" icon="clock" tone="bad" title={t('dashboard.wardLate', { n: late })} sub={t('dashboard.wardSub', { n: ward.length })} action={t('dashboard.openWard')} onAction={() => nav('/ward')} />);
   }
   if (requests.length > 0) {
     // Online booking requests from /book (people with no record yet): staff accept or decline them in Appointments.
-    rows.push(<Attn key="requests" className="attn-requests" icon="🌐" tone="warn" title={t('dashboard.requests', { n: requests.length })} action={t('dashboard.requestsOpen')} onAction={() => nav('/appointments?view=week')} />);
+    rows.push(<Attn key="requests" className="attn-requests" icon="globe" tone="warn" title={t('dashboard.requests', { n: requests.length })} action={t('dashboard.requestsOpen')} onAction={() => nav('/appointments?view=week')} />);
   }
   if (consentsBack.length > 0) {
     // Signed consent forms owners sent back from their page (schema v26): someone checks each one.
-    const first = consentsBack[0];
-    rows.push(<Attn key="consents" className="attn-consents" icon="✍" tone="warn" title={`${t('consent.toCheck')}: ${consentsBack.length}`}
-      sub={consentsBack.slice(0, 3).map((c) => `${c.pet_name} (${c.owner_name}) · ${c.procedure}`).join(' — ')}
-      action={t('common.open')} onAction={() => nav(`/consents/${first.id}`)} />);
-  }
-  if (waitingNow > 0) {
-    rows.push(<Attn key="queue" className="attn-queue" icon="🩺" tone="warn" title={t('dashboard.waitingRow', { n: waitingNow })} action={t('dashboard.seeQueue')}
-      onAction={() => document.querySelector('.section.queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />);
+    rows.push(<Attn key="consents" className="attn-consents" icon="sign" tone="warn" title={`${t('consent.toCheck')}: ${consentsBack.length}`}
+      sub={consentsBack.slice(0, 3).map((c) => <div key={c.id}><Meta items={[c.pet_name, c.owner_name, c.procedure]} /></div>)}
+      action={t('common.open')} onAction={() => nav(`/consents/${consentsBack[0].id}`)} />);
   }
   if (due.length > 0 || toRemind > 0) {
     rows.push(
-      <Attn key="remind" className="attn-reminders" icon="💉" tone={overdueVacc ? 'warn' : 'info'}
+      <Attn key="remind" className="attn-reminders" icon="syringe" tone={overdueVacc ? 'warn' : 'info'}
         title={due.length ? t('dashboard.vaccRow', { n: due.length }) : t('dashboard.remindRow', { n: toRemind })}
-        sub={[overdueVacc ? t('dashboard.overdueN', { n: overdueVacc }) : null, toRemind ? t('dashboard.notSent', { n: toRemind }) : null].filter(Boolean).join(' · ') || undefined}
+        sub={overdueVacc || toRemind ? <Meta items={[!!overdueVacc && t('dashboard.overdueN', { n: overdueVacc }), !!toRemind && t('dashboard.notSent', { n: toRemind })]} /> : undefined}
         action={t('dashboard.sendReminders')} onAction={() => nav('/reminders')} />,
     );
   }
   if (stockParts.length || expiring.length) {
     rows.push(
-      <Attn key="stock" className="low-stock" icon="📦" tone="warn"
+      <Attn key="stock" className="low-stock" icon="box" tone="warn"
         title={stockParts.length ? t('dashboard.stockLow', { n: stockParts.length }) : t('dashboard.stockExpiring', { n: expiring.length })}
-        sub={[
-          stockParts.join(' · '),
-          expiring.length ? `${t('stock.expiringSoon')} ${expiring.slice(0, 3).map((b) => `${locale === 'ar' ? b.name_ar : b.name_en}${b.batch_no ? ` (${b.batch_no})` : ''}: ${fmt.date(b.expires_at!)}`).join(' · ')}${expiring.length > 3 ? ` +${expiring.length - 3}` : ''}` : null,
-        ].filter(Boolean).join(' — ')}
+        sub={<>
+          {stockParts.length > 0 && <div><Meta items={stockParts} /></div>}
+          {expiring.length > 0 && <div>{t('stock.expiringSoon')} <Meta items={[...expiring.slice(0, 3).map((b) => `${locale === 'ar' ? b.name_ar : b.name_en}${b.batch_no ? ` (${b.batch_no})` : ''}: ${fmt.date(b.expires_at!)}`), expiring.length > 3 && `+${expiring.length - 3}`]} /></div>}
+        </>}
         action={t('dashboard.stockBtn')} onAction={() => nav(lowDrugList.length && !lowItems.length && !expiring.length ? '/stock/drugs' : '/stock')} />,
     );
   }
   if (money.n > 0) {
-    rows.push(<Attn key="money" className="attn-invoices" icon="🧾" tone="info" title={t('dashboard.unpaidRow', { n: money.n })} sub={t('dashboard.stillDue', { amount: fmt.money(money.due) })} action={t('dashboard.invoicesBtn')} onAction={() => nav('/invoices')} />);
+    rows.push(<Attn key="money" className="attn-invoices" icon="receipt" tone="info" title={t('dashboard.unpaidRow', { n: money.n })} sub={t('dashboard.stillDue', { amount: fmt.money(money.due) })} action={t('dashboard.invoicesBtn')} onAction={() => nav('/invoices')} />);
   }
 
   return (
     <div className="page dash">
-      <header className="dash-hello">
-        <p className="dash-date">{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T12:00:00`))}
-          {' · '}{hoursToday ? t('hours.openToday', { hours: hoursLabel(hoursToday) }) : t('hours.closedToday')}</p>
-        <h1>{t(greeting())}{firstName ? `${locale === 'ar' ? '، ' : ', '}${firstName}` : ''}</h1>
-      </header>
-
-      <div className="searchbox big">
-        <Icon name="search" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('dashboard.search')} autoFocus aria-label={t('dashboard.search')} />
+      <div className="dash-hello">
+        <PageHead
+          title={`${t(greeting())}${firstName ? `${locale === 'ar' ? '، ' : ', '}${firstName}` : ''}`}
+          sub={<Meta items={[fmt.longDay(d), hoursToday ? t('hours.openToday', { hours: hoursLabel(hoursToday) }) : t('hours.closedToday')]} />}
+        />
       </div>
-      {q.trim().length > 0 && (
-        <ul className="list search-results">
-          {q.trim().length < 2 && <li className="faint small">{t('dashboard.searchHint')}</li>}
-          {q.trim().length >= 2 && hits.length === 0 && <li className="faint">{t('common.noResults')}</li>}
-          {hits.map((h) => (
-            <li key={`${h.kind}${h.id}`} className={`link ${h.status !== 'ACTIVE' ? 'greyed' : ''}`} onClick={() => nav(h.kind === 'pet' ? `/pets/${h.id}` : `/owners/${h.id}`)}>
-              <span aria-hidden style={{ width: 24, textAlign: 'center' }}>{h.kind === 'pet' ? speciesEmoji[h.species!] : '👤'}</span>
-              <div className="main-col">
-                <b>{h.title}</b>
-                <div className="sub">{h.subtitle}</div>
-              </div>
-              <Badge>{h.kind === 'pet' ? t('dashboard.pet') : t('dashboard.owner')}</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
 
       <nav className="quick" aria-label={t('dashboard.quick')}>
-        {canVisit && <Quick primary icon="plus" label={t('nav.newVisit')} onClick={() => nav('/visits/new')} />}
+        {canVisit && <Quick primary icon="stethoscope" label={t('nav.newVisit')} onClick={() => nav('/visits/new')} />}
         {canIntake && <Quick primary={!canVisit} icon="clipboard" label={t('nav.intake')} onClick={() => nav('/intake/new')} />}
         <Quick icon="calendar" label={t('dashboard.book')} onClick={() => nav(`/appointments?view=day&date=${d}&new=1`)} />
-        <Quick icon="users" label={t('dashboard.newOwner')} onClick={() => nav('/owners/new')} />
-        <Quick icon="file" label={t('blankReport.button')} onClick={() => nav('/reports/blank')} />
+        <Quick icon="userPlus" label={t('dashboard.newOwner')} onClick={() => nav('/owners/new')} />
+        <Quick icon="print" label={t('blankReport.button')} onClick={() => nav('/reports/blank')} />
       </nav>
 
-      <section className="section attention">
-        <header>
-          <h2>{t('dashboard.attention')}</h2>
-          {rows.length > 0 && <span className="count">{rows.length}</span>}
-        </header>
-        <ul className="list attn">
-          {rows.length ? rows : <li className="empty all-clear">✓ {t('dashboard.allClear')}</li>}
-        </ul>
-      </section>
-
-      <div className="cols dash-cols">
-        <section className="section schedule">
-          <header>
-            <h2>{t('dashboard.todayAppts')}</h2>
-            <span className="count">{appts.length}</span>
-          </header>
-          <ul className="list">
-            {appts.length === 0 && (
-              <li className="empty">
-                {t('dashboard.noAppts')}{' '}
-                <button type="button" className="linkbtn" onClick={() => nav(`/appointments?view=day&date=${d}&new=1`)}>{t('dashboard.book')}</button>
-              </li>
-            )}
-            {appts.map((a) => (
-              <li key={a.id} className={`link ${a.status === 'CANCELLED' || a.status === 'NO_SHOW' ? 'greyed' : ''} ${a.id === next?.id ? 'next' : ''}`} onClick={() => nav(`/appointments?view=day&date=${d}&open=${a.id}`)}>
-                <span className="time">{fmt.time(a.scheduled_at)}</span>
-                <div className="main-col">
-                  <b>{speciesEmoji[a.species]} {apptPet(a, t)}</b>
-                  <div className="sub">{a.owner_name}{a.is_guest ? ` (${t('appointments.guest')})` : ''} · {t(`visitType.${a.type}`)}{a.notes ? ` · ${a.notes}` : ''}</div>
-                </div>
-                {a.id === next?.id ? <Badge kind="info">{t('dashboard.nextBadge')}</Badge> : <StatusBadge ns="apptStatus" value={a.status} />}
-                {a.status === 'SCHEDULED' && (
-                  <WaButton
-                    small
-                    phone={a.whatsapp || a.phone}
-                    label=""
-                    text={apptWaText('wa.appointment', a, clinic, t, fmt)}
-                    onSent={() => markAppointmentReminded(a.id)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-        <div className="queue-col">
-          <QueueSection />
+      <div className="cols">
+        <div className="stack">
+          {(waitingNow > 0 || waiting.length > 0) && <QueueSection />}
+          <Section
+            title={t('dashboard.todayAppts')}
+            icon="calendar"
+            count={appts.length}
+            className="appts schedule"
+            actions={<a className="btn ghost sm" href="#/appointments">{t('dashboard.openCalendar')}</a>}
+          >
+            <ul className="list">
+              {appts.length === 0 && <li className="empty">{t('dashboard.noAppts')}</li>}
+              {appts.map((a) => (
+                <li
+                  key={a.id}
+                  className={`link ${a.status === 'SCHEDULED' || a.status === 'REQUESTED' ? '' : 'past'} ${a.id === next?.id ? 'next' : ''}`}
+                  {...rowProps(() => nav(`/appointments?view=day&date=${d}&open=${a.id}`))}
+                >
+                  <span className="time">{fmt.time(a.scheduled_at)}</span>
+                  <PetAvatar species={a.species} size="sm" />
+                  <div className="main-col">
+                    <b><bdi>{apptPet(a, t)}</bdi></b>
+                    <div className="sub"><Meta items={[a.owner_name, !!a.is_guest && t('appointments.guest'), t(`visitType.${a.type}`), a.notes]} /></div>
+                  </div>
+                  <div className="end-col">
+                    {a.id === next?.id ? <Badge kind="info">{t('dashboard.nextBadge')}</Badge> : a.status !== 'SCHEDULED' && <StatusBadge ns="apptStatus" value={a.status} />}
+                    {a.status === 'SCHEDULED' && (
+                      <WaButton small phone={a.whatsapp || a.phone} label="" text={apptWaText('wa.appointment', a, clinic, t, fmt)} onSent={() => markAppointmentReminded(a.id)} />
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Section>
+          {waiting.length === 0 && canIntake && <QueueSection />}
         </div>
+
+        <Section title={t('dashboard.attention')} icon="bell" count={rows.length || undefined} className="attention">
+          <ul className="list attn">
+            {rows.length ? rows : <li className="empty all-clear"><Icon name="check" /> {t('dashboard.allClear')}</li>}
+          </ul>
+        </Section>
       </div>
     </div>
   );

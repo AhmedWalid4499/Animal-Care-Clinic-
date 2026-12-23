@@ -25,7 +25,7 @@ for (const s of shots) {
   await p.waitForSelector('form');
   await p.getByRole('button', { name: 'مدير' }).click();
   await p.locator('form button.primary').click();
-  await p.waitForSelector('.searchbox');
+  await p.waitForSelector('.topbar');
   // No demo banner in the store picture: it is the real app's look that matters.
   await p.addStyleTag({ content: '.demo-banner, .install-banner { display: none !important; }' });
   await p.evaluate(() => document.fonts.ready);

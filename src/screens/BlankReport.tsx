@@ -76,13 +76,13 @@ export function BlankReportPrint() {
               <tr>
                 <td className="lbl">{t('pets.name')}</td><td><b>{pet?.name}</b></td>
                 <td className="lbl">{t('pets.species')} / {t('pets.breed')}</td>
-                <td>{pet ? `${t(`species.${pet.species}`)}${pet.breed ? ` · ${pet.breed}` : ''}` : ''}</td>
+                <td>{pet ? `${t(`species.${pet.species}`)}${pet.breed ? `, ${pet.breed}` : ''}` : ''}</td>
               </tr>
               <tr>
                 <td className="lbl">{t('pets.sex')}</td>
                 <td>
                   {pet ? (
-                    `${t(`sex.${pet.sex}`)}${pet.is_neutered ? ` · ${t('pets.neutered')}` : ''}`
+                    `${t(`sex.${pet.sex}`)}${pet.is_neutered ? `, ${t('pets.neutered')}` : ''}`
                   ) : (
                     <span className="checks tight"><span><Box />{t('sex.MALE')}</span><span><Box />{t('sex.FEMALE')}</span><span><Box />{t('pets.neutered')}</span></span>
                   )}
@@ -96,7 +96,7 @@ export function BlankReportPrint() {
               </tr>
               <tr>
                 <td className="lbl">{t('pets.owner')}</td>
-                <td>{pet?.owner_name}{pet && shownCode(pet.owner_code) ? <span className="ltr"> · {pet.owner_code}</span> : null}</td>
+                <td>{pet?.owner_name}{pet && shownCode(pet.owner_code) ? <span className="ltr">, {pet.owner_code}</span> : null}</td>
                 <td className="lbl">{t('owners.phone')}</td><td className="ltr">{pet?.owner_phone}</td>
               </tr>
             </tbody>
@@ -133,7 +133,7 @@ export function BlankReportPrint() {
 
         {/* ---- page 2: diagnosis, treatment, prescriptions, vaccinations, follow-up, signature ---- */}
         <div className="sheet a5 blank p2">
-          <div className="inline strip">
+          <div className="inline page-strip">
             <b>{t('blankReport.title')}</b>
             <span className="spacer" />
             <span>{t('pets.name')}</span>{pet ? <b>{pet.name}</b> : <span className="fill wide" />}

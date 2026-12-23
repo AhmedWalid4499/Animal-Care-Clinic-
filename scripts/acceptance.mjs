@@ -96,7 +96,7 @@ async function signIn(win, email = 'waleed@clinic.local', password = 'vet12345')
       new Promise((res) => {
         const t0 = performance.now();
         document.querySelector('form button.primary').click();
-        const tick = () => (document.querySelector('.searchbox') && document.querySelectorAll('.section .list li').length >= 2 ? res(performance.now() - t0) : requestAnimationFrame(tick));
+        const tick = () => (document.querySelector('.dash') && document.querySelectorAll('.section .list li').length >= 2 ? res(performance.now() - t0) : requestAnimationFrame(tick));
         tick();
       }),
   );
@@ -185,7 +185,7 @@ for (let i = 0; i < 3; i++) {
         new Promise((res) => {
           const t0 = performance.now();
           location.hash = '#/';
-          const tick = () => (document.querySelectorAll('.section .list li').length >= 2 && document.querySelector('.searchbox') ? res(performance.now() - t0) : requestAnimationFrame(tick));
+          const tick = () => (document.querySelectorAll('.section .list li').length >= 2 && document.querySelector('.dash') ? res(performance.now() - t0) : requestAnimationFrame(tick));
           tick();
         }),
     ),
@@ -200,7 +200,7 @@ for (const q of ['Moh', 'Lun', '011', 'مشم']) {
     await win.evaluate(
       (q) =>
         new Promise((res) => {
-          const input = document.querySelector('.searchbox input');
+          const input = document.querySelector('.omni input');
           const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           set.call(input, '');
           input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -212,7 +212,7 @@ for (const q of ['Moh', 'Lun', '011', 'مشم']) {
           set.call(input, q); // 3rd keystroke
           input.dispatchEvent(new Event('input', { bubbles: true }));
           const tick = () => {
-            const hits = document.querySelectorAll('.searchbox + ul.list li.link').length;
+            const hits = document.querySelectorAll('.omni-results .hit').length;
             hits > 0 ? res({ q, ms: performance.now() - t0, hits }) : performance.now() - t0 > 3000 ? res({ q, ms: Infinity, hits: 0 }) : requestAnimationFrame(tick);
           };
           tick();
@@ -275,7 +275,7 @@ await win.waitForSelector('text=Backup restored');
 await flushWait();
 const afterRestore = counts(openDbFile());
 await go(win, '#/owners');
-await win.locator('.searchbox input').fill('Restore Test');
+await win.locator('.main .searchbox input').fill('Restore Test');
 await sleep(300);
 const stillThere = await win.locator('tbody tr.link').count();
 check('S7.7-restore', 'Backup restore tested once', afterChange.owners === backupCounts.owners + 1 && afterRestore.owners === backupCounts.owners && afterRestore.pets === backupCounts.pets && stillThere === 0,
@@ -451,7 +451,8 @@ async function pdfOf(hash, name, size = 'A5', sel) {
 // ------------------------------------------------------------------ 7. Arabic RTL pass
 {
   await go(win, '#/');
-  await win.locator('.side-foot').getByRole('button', { name: 'العربية' }).click();
+  await win.locator('.account-btn').click();
+  await win.getByRole('button', { name: 'العربية' }).click();
   const db = openDbFile();
   const one = (sql) => db.exec(sql)[0].values[0][0];
   const ownerId = one("SELECT id FROM owners WHERE full_name = 'Mona Hassan'");
@@ -470,7 +471,7 @@ async function pdfOf(hash, name, size = 'A5', sel) {
     ['appointments-day', '#/appointments?view=day'], ['appointments-week', '#/appointments?view=week'], ['invoices', '#/invoices'], ['invoice-new', '#/invoices/new'],
     ['invoice-detail', `#/invoices/${invId}`], ['invoice-print', `#/invoices/${invId}/print`],
     ['settings-clinic', '#/settings?tab=clinic'], ['settings-prices', '#/prices'], ['settings-vaccines', '#/stock/vaccines'],
-    ['settings-users', '#/settings?tab=users'], ['settings-lab', '#/settings?tab=lab'], ['settings-data', '#/settings?tab=data'],
+    ['settings-users', '#/settings?tab=users'], ['settings-lab', '#/settings?tab=lab'], ['settings-data', '#/settings?tab=data'], ['settings-server', '#/settings?tab=sync'],
     ['packages', '#/packages'], ['suppliers', '#/stock/suppliers'], ['reports-expenses', '#/reports?view=expenses'],
     ['settings-hours', '#/settings?tab=hours'], ['how-to', '#/how-to'],
   ];

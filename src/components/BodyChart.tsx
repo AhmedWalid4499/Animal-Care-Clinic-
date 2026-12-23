@@ -13,7 +13,7 @@ import {
   type BodyAnimal, type BodySide, type Shape,
 } from '../lib/body';
 import { FindingsList, HoverCard, Inspector, useChart, useHover, type PartInfo } from './ChartKit';
-import { Badge } from './ui';
+import { Badge, Icon } from './ui';
 
 const FUR_ROLES = new Set(['coat', 'belly', 'face']);
 
@@ -135,11 +135,11 @@ export function BodyTab({ pet }: { pet: PetRow }) {
     <div className="clin-chart">
       <div className="row clin-head">
         <p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>
-          {age && <b>{t('dental.age', { age: t('pets.ageValue', { y: age.years, m: age.months }) })} · </b>}
-          {weight && <>{t('pets.lastWeight')}: {fmt.num(weight.weight_kg, 2)} {t('common.kg')} · </>}
+          {age && <b>{t('dental.age', { age: t('pets.ageValue', { y: age.years, m: age.months }) })}, </b>}
+          {weight && <>{t('pets.lastWeight')}: {fmt.num(weight.weight_kg, 2)} {t('common.kg')}, </>}
           {pet.color ? t('body.colour', { c: pet.color }) : t('body.colourNotSet')}
         </p>
-        <div className="field" style={{ gap: 2 }}>
+        <div className="field">
           <span>{t('body.view')}</span>
           <div className="seg">
             {(['R', 'L'] as BodySide[]).map((s) => (
@@ -148,7 +148,7 @@ export function BodyTab({ pet }: { pet: PetRow }) {
           </div>
         </div>
       </div>
-      <p className="faint small" style={{ margin: '8px 0 0' }}>{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
+      <p className="faint small">{t(state.canEdit ? 'charts.hoverHint' : 'charts.hoverHintRO')}</p>
 
       <div className="clin-grid">
         <div>
@@ -201,7 +201,7 @@ export function BodyTab({ pet }: { pet: PetRow }) {
                 <li key={p}>
                   <button type="button" className={sel === p ? 'on' : ''} onClick={() => state.select(p)} {...hover.bind(p)}>
                     <span>{nameOf(p)}</span>
-                    {l.conditions.length ? <Badge kind="warn">{l.conditions.map((c) => t(`bodyCond.${c}`)).join(', ')}</Badge> : l.notes || l.shade ? <span className="faint">✎</span> : null}
+                    {l.conditions.length ? <Badge kind="warn">{l.conditions.map((c) => t(`bodyCond.${c}`)).join(', ')}</Badge> : l.notes || l.shade ? <span className="faint"><Icon name="edit" /></span> : null}
                   </button>
                 </li>
               );
@@ -223,12 +223,12 @@ export function BodyTab({ pet }: { pet: PetRow }) {
             empty={t('body.pick')}
           />
           {linkTab && (
-            <button type="button" className="btn sm" style={{ marginTop: 8 }} onClick={() => nav(`/pets/${pet.id}?tab=${linkTab}`)}>
+            <button type="button" className="btn sm" onClick={() => nav(`/pets/${pet.id}?tab=${linkTab}`)}>
               {t(linkTab === 'vision' ? 'body.openVision' : 'body.openDental')}
             </button>
           )}
-          <button type="button" className={`btn ghost sm ${sel === 'NOTES' ? 'on' : ''}`} style={{ marginTop: 8 }} onClick={() => state.select('NOTES')}>
-            ✎ {t('body.general')}
+          <button type="button" className={`btn ghost sm ${sel === 'NOTES' ? 'on' : ''}`} onClick={() => state.select('NOTES')}>
+            <Icon name="edit" /> {t('body.general')}
           </button>
         </div>
       </div>

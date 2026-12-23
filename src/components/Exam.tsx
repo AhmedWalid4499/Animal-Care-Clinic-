@@ -44,7 +44,6 @@ export function ExamEditor({ value, onChange }: { value: ExamDraft; onChange: (v
   const set = (k: keyof ExamDraft, v: string) => onChange({ ...value, [k]: v });
   return (
     <div className="exam-editor">
-      <h3 className="exam-head">🩺 {t('exam.title')}</h3>
       <div className="grid g3">
         <Field label={t('exam.bp')} optional>
           <div className="bp-pair" dir="ltr">

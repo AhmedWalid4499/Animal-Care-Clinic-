@@ -405,10 +405,11 @@ try {
   await win.locator('input[type=email]').fill(ADMIN.email);
   await win.locator('input[type=password]').fill(ADMIN.password);
   await win.locator('form button.signin').click();
-  await win.waitForSelector('.side-foot', { timeout: 30_000 });
+  await win.waitForSelector('.topbar', { timeout: 30_000 });
   await until(async () => (await win.locator('.sync-badge.synced').count()) > 0, 40_000);
   if ((await win.evaluate(() => document.documentElement.lang)) !== LANG) {
-    await win.getByRole('button', { name: LANG === 'en' ? 'English' : 'العربية' }).first().click();
+    await win.locator('.account-btn').click();
+    await win.locator('.account .language').click();
     await sleep(500);
   }
   const go = async (hash) => {
@@ -425,7 +426,7 @@ try {
   }
   const A = new Stage(win, TEAL);
   await A.install();
-  await win.locator('.searchbox.big input').fill('');
+  await win.locator('.omni input').fill('');
   await sleep(600);
 
   // ============================================================ 1. the vet asks for tests
@@ -436,9 +437,9 @@ try {
   await A.card(cardHtml.chapter(1, S.c1), 3400);
   const chip = (n) => `${n} / 5`;
   await A.caption(S.search, { chip: chip(1), hold: 1800 });
-  await A.type(win.locator('.searchbox.big input'), 'Luna', { delay: 140 });
+  await A.type(win.locator('.omni input'), 'Luna', { delay: 140 });
   await sleep(2600);
-  await A.click(win.locator('.search-results li', { hasText: 'Luna' }).first(), { after: 1200 });
+  await A.click(win.locator('.omni-results .hit', { hasText: 'Luna' }).first(), { after: 1200 });
   await A.caption(S.requestsTab, { chip: chip(1), hold: 1500 });
   await A.click(win.locator('.tabs [role=tab]', { hasText: L.petRecord.requests }), { after: 900 });
   await A.click(win.locator('.new-lab-request'), { after: 1200 });
@@ -466,13 +467,13 @@ try {
 
   // ============================================================ 2. the lab doctor's account
   await go('#/');
-  await win.locator('.searchbox.big input').fill('');
+  await win.locator('.omni input').fill('');
   await A.card(cardHtml.chapter(2, S.c2), 700, { keep: true });
   await rec.start(A);
   await sleep(2900);
   await A.uncard();
   await A.click(win.locator(`a[href="#/settings"]`).first(), { after: 900 });
-  await A.click(win.locator('.tabs button', { hasText: L.labAccounts.tab }), { after: 900 });
+  await A.click(win.locator('.settings-nav button', { hasText: L.labAccounts.tab }), { after: 900 });
   await A.ring(win.locator('.tab-enter p.note').first());
   await A.caption(S.settings, { chip: chip(2) });
   await A.unring();
