@@ -85,7 +85,7 @@ npm run dist:win       # on Windows (or CI): installer + portable exe in release
 npm run dist:mac       # on a Mac (or CI): universal dmg in release/ (ad-hoc signed, not notarized)
 ```
 
-The Mac build has to run on macOS (DMG tools and `codesign` exist only there); CI uses `macos-latest`.
+The Mac build has to run on macOS (DMG tools and `codesign` exist only there); CI uses `macos-26-intel` (the app is still universal; the smoke test there starts its Intel half).
 
 On Linux, building the Windows installer needs Wine 32-bit (`wine32:i386`). Add `-c.win.signAndEditExecutable=false` when the exe icon/metadata step fails under Wine. CI (`.github/workflows/windows.yml`) builds on `windows-latest` and smoke-tests the exe.
 
