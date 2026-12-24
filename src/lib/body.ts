@@ -1,235 +1,182 @@
-// Body chart anatomy (change request, 20 Nov 2026): a side view of the whole animal for dogs, cats, hamsters, turtles
-// and birds. Drawn facing left = the pet's RIGHT side; the Left-side view is the same drawing mirrored. Limbs, ears and
-// wings come in pairs: the one nearer the viewer is drawn in front, the far one behind and darker, and both can be
-// picked — '_NEAR' / '_FAR' in a part id become '_R' / '_L' depending on the side shown.
-import { mixHex, shadeHex } from './dental';
+// Body chart anatomy (change request, 20 Nov 2026; photographs since 24 Dec 2026): the whole animal from the side for
+// dogs, cats, hamsters, turtles and birds. Each animal is a photograph (src/assets/animals, credits in
+// src/lib/animals.ts) with its parts traced over it. The photographs face left, so they show the pet's LEFT side;
+// the right-side view is the same photograph mirrored. Limbs, ears and wings come in pairs: '_NEAR' / '_FAR' in a
+// part id become '_R' / '_L' depending on the side shown. A far limb hidden in the photograph is on the other side.
+import { hexToRgb, mixHex, shadeHex } from './dental';
+import dog from '../assets/animals/body-dog.webp';
+import cat from '../assets/animals/body-cat.webp';
+import hamster from '../assets/animals/body-hamster.webp';
+import turtle from '../assets/animals/body-turtle.webp';
+import bird from '../assets/animals/body-bird.webp';
 
 export const BODY_SPECIES = ['DOG', 'CAT', 'HAMSTER', 'TURTLE', 'BIRD'] as const;
 export type BodyAnimal = (typeof BODY_SPECIES)[number];
 export const hasBody = (species: string): species is BodyAnimal => (BODY_SPECIES as readonly string[]).includes(species);
 export type BodySide = 'R' | 'L';
 
-/** How a shape is coloured. */
-export type Role =
-  | 'coat' | 'belly' | 'face' | 'skin' | 'nose' | 'lip' | 'pad' | 'eye' | 'tooth' | 'beak' | 'cere'
-  | 'shell' | 'plastron' | 'scale' | 'scale2';
-
-export interface Shape { part: string; d: string; role: Role; far?: boolean; clip?: boolean }
-export interface Decor { d: string; stroke?: string; fill?: string; w?: number; far?: boolean; clip?: boolean }
+type Pt = [number, number];
+/** A part's outline over the photograph. It may run past the animal's edge: highlights are cut to the photograph. */
+export interface Shape { part: string; pts: Pt[]; d: string; at: Pt }
 export interface BodyModel {
   w: number;
   h: number;
-  /** The trunk outline; shapes with clip: true are cut to it (the trunk's regions). */
-  torso: string;
+  img: string;
+  /** Average brightness of the coat in the photograph (0–1), the point that takes the pet's own colour. */
+  mean: number;
+  /** Later shapes lie on top of earlier ones. */
   shapes: Shape[];
-  /** Lines and details on top of the parts (whiskers, scutes, claws…), not clickable. */
-  decor: Decor[];
-  /** Where a finding is drawn on each part: x, y and a size. */
-  anchors: Record<string, [number, number, number]>;
-  /** Parts with no single place on the drawing (whole coat, body condition): picked from the list. */
+  /** Parts that keep the photograph's own colours when the coat is recoloured. */
+  keep: string[];
+  /** Colour words the photograph already matches. */
+  natural: RegExp;
+  /** Parts with no place on the photograph (whole coat, body condition…): picked from the list. */
   listOnly: string[];
-  /** Fur, feathers or scales texture. */
-  texture: 'fur' | 'feather' | 'scale';
 }
 
-// ---------------------------------------------------------------- drawings (viewBox 0 0 w h, facing left)
+/** A closed smooth curve through the points. */
+function smooth(p: Pt[]): string {
+  const n = p.length;
+  const f = (v: number) => Math.round(v * 10) / 10;
+  let d = `M ${p[0][0]} ${p[0][1]}`;
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, e] = [p[(i - 1 + n) % n], p[i], p[(i + 1) % n], p[(i + 2) % n]];
+    d += ` C ${f(b[0] + (c[0] - a[0]) / 8)} ${f(b[1] + (c[1] - a[1]) / 8)}, ${f(c[0] - (e[0] - b[0]) / 8)} ${f(c[1] - (e[1] - b[1]) / 8)}, ${c[0]} ${c[1]}`;
+  }
+  return `${d} Z`;
+}
+/** 'x,y x,y …' → a shape, with the middle of its area as the place for its marker. */
+function shape(part: string, points: string): Shape {
+  const pts = points.split(' ').map((q) => q.split(',').map(Number) as Pt);
+  let [area, x, y] = [0, 0, 0];
+  pts.forEach(([x0, y0], i) => {
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    const c = x0 * y1 - x1 * y0;
+    area += c; x += (x0 + x1) * c; y += (y0 + y1) * c;
+  });
+  return { part, pts, d: smooth(pts), at: [Math.round(x / (3 * area)), Math.round(y / (3 * area))] };
+}
+const shapes = (o: [string, string][]) => o.map(([part, points]) => shape(part, points));
+
+// ---------------------------------------------------------------- the traced parts (viewBox 0 0 w h, facing left)
 const DOG: BodyModel = {
-  w: 640, h: 380, texture: 'fur',
-  torso: 'M 182 196 C 180 158 214 140 258 140 L 398 146 C 446 148 474 172 472 208 C 470 238 448 252 420 250 L 382 240 C 334 254 272 270 226 270 C 196 268 184 236 182 196 Z',
-  shapes: [
-    { part: 'FORELEG_FAR', role: 'belly', far: true, d: 'M 232 236 L 262 238 C 264 270 260 300 258 328 L 256 340 L 236 340 C 237 316 238 290 232 262 Z' },
-    { part: 'FOREPAW_FAR', role: 'belly', far: true, d: 'M 256 336 L 234 336 C 220 338 216 348 224 353 L 260 353 C 264 348 262 341 256 336 Z' },
-    { part: 'HINDLEG_FAR', role: 'coat', far: true, d: 'M 376 206 C 414 206 436 228 432 256 C 430 274 416 288 406 298 L 412 338 L 392 340 L 386 302 C 376 288 368 270 368 250 Z' },
-    { part: 'HINDPAW_FAR', role: 'belly', far: true, d: 'M 412 334 L 390 334 C 376 336 372 346 380 352 L 416 352 C 420 346 418 339 412 334 Z' },
-    { part: 'TAIL', role: 'coat', d: 'M 462 168 C 494 152 518 122 528 96 C 532 88 542 91 540 100 C 532 132 506 166 470 186 Z' },
-    { part: 'PERINEUM', role: 'skin', d: 'M 464 180 C 474 186 478 204 471 216 C 462 210 459 192 464 180 Z' },
-    { part: 'BACK', role: 'coat', clip: true, d: 'M 150 100 L 405 100 L 405 186 L 150 186 Z' },
-    { part: 'CHEST', role: 'belly', clip: true, d: 'M 150 186 L 275 186 L 275 300 L 150 300 Z' },
-    { part: 'ABDOMEN', role: 'belly', clip: true, d: 'M 275 186 L 405 186 L 405 300 L 275 300 Z' },
-    { part: 'RUMP', role: 'coat', clip: true, d: 'M 405 100 L 520 100 L 520 300 L 405 300 Z' },
-    { part: 'NECK', role: 'coat', d: 'M 196 160 C 188 128 168 104 146 96 L 118 122 C 132 150 154 182 184 204 Z' },
-    { part: 'EAR_FAR', role: 'coat', far: true, d: 'M 128 66 C 136 56 150 58 154 70 L 142 78 Z' },
-    { part: 'HEAD', role: 'coat', d: 'M 96 80 C 104 60 146 56 162 76 C 172 92 166 118 146 128 L 104 124 C 94 112 90 94 96 80 Z' },
-    { part: 'MUZZLE', role: 'belly', d: 'M 104 96 C 84 92 62 95 54 104 C 49 112 55 121 66 123 L 110 124 Z' },
-    { part: 'MOUTH', role: 'lip', d: 'M 58 119 C 72 126 96 128 112 122 L 112 127 C 96 133 72 132 58 123 Z' },
-    { part: 'NOSE', role: 'nose', d: 'M 44 102 C 44 96 52 94 58 97 C 62 100 61 108 56 110 C 50 112 44 108 44 102 Z' },
-    { part: 'EYES', role: 'eye', d: 'M 112 88 C 117 82 126 82 131 88 C 126 94 117 94 112 88 Z' },
-    { part: 'EAR_NEAR', role: 'coat', d: 'M 136 70 C 152 66 166 80 164 108 C 162 126 150 132 143 122 C 139 104 132 88 136 70 Z' },
-    { part: 'FORELEG_NEAR', role: 'belly', d: 'M 204 232 L 238 236 C 240 268 236 300 234 330 L 232 346 L 210 346 C 211 320 212 290 206 262 Z' },
-    { part: 'FOREPAW_NEAR', role: 'belly', d: 'M 232 342 L 210 342 C 196 344 192 354 200 359 L 236 359 C 240 354 238 347 232 342 Z' },
-    { part: 'HINDLEG_NEAR', role: 'coat', d: 'M 400 200 C 440 200 462 226 458 256 C 455 276 440 290 430 300 L 436 342 L 414 344 L 408 304 C 398 290 390 270 392 250 Z' },
-    { part: 'HINDPAW_NEAR', role: 'belly', d: 'M 436 338 L 412 338 C 398 340 394 350 402 356 L 440 356 C 444 350 442 343 436 338 Z' },
-  ],
-  decor: [
-    { d: 'M 48 101 q 3 2 6 0', stroke: '#000', w: 1.2 },
-    { d: 'M 60 119 C 74 126 94 127 110 122', stroke: '#2a1c1c', w: 1.2 },
-    { d: 'M 200 357 l -3 3 M 207 358 l -3 3 M 214 358 l -3 3', stroke: '#3a2f2a', w: 1.4 },
-    { d: 'M 402 354 l -3 3 M 409 355 l -3 3 M 416 355 l -3 3', stroke: '#3a2f2a', w: 1.4 },
-  ],
-  anchors: {
-    HEAD: [132, 92, 18], MUZZLE: [82, 108, 12], NOSE: [52, 103, 6], MOUTH: [86, 129, 9], EYES: [121, 88, 6],
-    EAR_NEAR: [151, 100, 11], EAR_FAR: [142, 68, 7], NECK: [160, 148, 16], CHEST: [225, 226, 26], ABDOMEN: [338, 222, 28],
-    BACK: [300, 162, 28], RUMP: [440, 204, 22], TAIL: [506, 132, 11], PERINEUM: [469, 198, 6],
-    FORELEG_NEAR: [222, 292, 11], FOREPAW_NEAR: [218, 350, 8], FORELEG_FAR: [248, 292, 10], FOREPAW_FAR: [242, 345, 7],
-    HINDLEG_NEAR: [428, 258, 15], HINDPAW_NEAR: [420, 348, 8], HINDLEG_FAR: [402, 258, 13], HINDPAW_FAR: [396, 344, 7],
-  },
+  w: 1000, h: 702, img: dog, mean: 0.62, natural: /tan|fawn|sandy|برونزي/i,
+  keep: ['EYES', 'NOSE'],
   listOnly: ['SKIN', 'CONDITION'],
+  shapes: shapes([
+    ['FORELEG_FAR', '400,425 420,408 424,500 432,530 410,547 385,532 395,470'],
+    ['FOREPAW_FAR', '370,555 388,534 428,530 410,580 372,590 352,572'],
+    ['HINDLEG_FAR', '700,515 720,540 718,582 700,582 694,565'],
+    ['HINDPAW_FAR', '628,582 700,566 718,582 712,610 670,612 628,598'],
+    ['TAIL', '785,232 842,280 885,400 955,450 960,505 900,508 795,462 815,400 822,340 805,300'],
+    ['PERINEUM', '800,300 824,342 817,388 798,384 792,335'],
+    ['BACK', '250,130 330,150 450,180 620,190 702,208 692,285 420,285 340,240 262,218'],
+    ['CHEST', '310,312 340,240 420,285 452,285 452,422 410,430 330,425 250,335'],
+    ['ABDOMEN', '452,285 692,285 662,330 666,402 600,390 500,425 452,425'],
+    ['NECK', '212,88 255,128 330,150 340,240 310,312 250,338 185,268 215,240 228,180'],
+    ['RUMP', '700,203 790,232 822,272 802,330 660,330 692,285'],
+    ['HEAD', '155,100 200,92 232,150 227,200 215,248 160,258 130,235 113,185 120,150'],
+    ['EAR_FAR', '145,32 205,95 186,115 153,116'],
+    ['MUZZLE', '62,212 115,178 137,215 132,245 80,240'],
+    ['MOUTH', '70,240 130,240 160,257 100,270 70,256'],
+    ['NOSE', '45,222 65,213 78,235 68,254 48,242'],
+    ['EYES', '120,188 145,186 153,198 140,208 122,206'],
+    ['EAR_NEAR', '180,103 202,108 217,162 195,174 176,150'],
+    ['FORELEG_NEAR', '325,402 410,402 402,460 387,540 360,588 328,580 333,480'],
+    ['FOREPAW_NEAR', '268,605 300,585 332,570 360,588 352,622 315,632 278,622'],
+    ['HINDLEG_NEAR', '660,330 802,330 798,384 815,402 780,460 752,500 764,565 742,617 710,610 716,540 690,490 665,402'],
+    ['HINDPAW_NEAR', '662,612 712,605 744,612 727,658 685,658 662,632'],
+  ]),
 };
-
 const CAT: BodyModel = {
-  w: 640, h: 370, texture: 'fur',
-  torso: 'M 198 210 C 196 176 226 160 268 160 L 396 162 C 444 162 470 188 466 222 C 462 246 442 256 416 254 L 380 246 C 332 260 272 270 236 268 C 210 264 200 240 198 210 Z',
-  shapes: [
-    { part: 'FORELEG_FAR', role: 'belly', far: true, d: 'M 246 244 L 270 246 C 271 280 268 310 266 338 L 248 338 C 250 310 250 280 246 256 Z' },
-    { part: 'FOREPAW_FAR', role: 'belly', far: true, d: 'M 266 334 L 248 334 C 238 336 236 344 242 348 L 268 348 C 271 344 270 338 266 334 Z' },
-    { part: 'HINDLEG_FAR', role: 'coat', far: true, d: 'M 380 214 C 414 214 432 236 428 262 C 426 278 416 290 408 300 L 412 336 L 396 338 L 390 302 C 380 290 374 272 374 254 Z' },
-    { part: 'HINDPAW_FAR', role: 'belly', far: true, d: 'M 412 332 L 394 332 C 384 334 382 342 388 346 L 414 346 C 417 342 416 336 412 332 Z' },
-    { part: 'TAIL', role: 'coat', d: 'M 460 196 C 500 196 536 176 548 128 C 552 112 562 112 562 126 C 556 178 518 210 466 214 Z' },
-    { part: 'PERINEUM', role: 'skin', d: 'M 460 202 C 469 208 470 222 464 230 C 457 224 456 210 460 202 Z' },
-    { part: 'BACK', role: 'coat', clip: true, d: 'M 170 120 L 408 120 L 408 200 L 170 200 Z' },
-    { part: 'CHEST', role: 'belly', clip: true, d: 'M 170 200 L 285 200 L 285 300 L 170 300 Z' },
-    { part: 'ABDOMEN', role: 'belly', clip: true, d: 'M 285 200 L 408 200 L 408 300 L 285 300 Z' },
-    { part: 'RUMP', role: 'coat', clip: true, d: 'M 408 120 L 520 120 L 520 300 L 408 300 Z' },
-    { part: 'NECK', role: 'coat', d: 'M 212 176 C 204 152 186 136 168 132 L 150 156 C 160 176 176 196 200 214 Z' },
-    { part: 'EAR_FAR', role: 'coat', far: true, d: 'M 124 102 L 128 64 L 150 92 Z' },
-    { part: 'HEAD', role: 'coat', d: 'M 112 124 C 112 98 136 86 160 92 C 182 98 188 124 176 144 C 164 158 128 160 114 146 Z' },
-    { part: 'MUZZLE', role: 'belly', d: 'M 116 130 C 104 130 96 139 99 148 C 104 156 120 158 130 150 C 133 141 126 132 116 130 Z' },
-    { part: 'MOUTH', role: 'lip', d: 'M 101 150 C 107 156 118 157 126 152 L 124 158 C 116 162 105 160 100 154 Z' },
-    { part: 'NOSE', role: 'nose', d: 'M 95 136 L 105 135 L 100 142 Z' },
-    { part: 'EYES', role: 'eye', d: 'M 121 119 C 127 111 138 111 143 119 C 138 126 127 126 121 119 Z' },
-    { part: 'EAR_NEAR', role: 'coat', d: 'M 142 98 L 154 58 L 176 104 Z' },
-    { part: 'FORELEG_NEAR', role: 'belly', d: 'M 218 240 L 246 244 C 248 278 245 310 243 340 L 224 340 C 225 312 225 282 220 258 Z' },
-    { part: 'FOREPAW_NEAR', role: 'belly', d: 'M 243 336 L 224 336 C 213 338 211 347 218 351 L 246 351 C 249 347 248 340 243 336 Z' },
-    { part: 'HINDLEG_NEAR', role: 'coat', d: 'M 398 206 C 436 206 456 230 452 260 C 449 278 436 290 428 300 L 432 340 L 414 342 L 408 304 C 398 292 390 274 390 254 Z' },
-    { part: 'HINDPAW_NEAR', role: 'belly', d: 'M 432 336 L 412 336 C 400 338 398 347 405 351 L 436 351 C 439 347 438 340 432 336 Z' },
-  ],
-  decor: [
-    { d: 'M 149 94 L 155 70 L 167 98', fill: '#e8a9a8' },
-    { d: 'M 98 146 L 66 140 M 98 149 L 64 150 M 99 152 L 68 160', stroke: '#f4f1ea', w: 0.9 },
-    { d: 'M 131 113 L 133 125', stroke: '#111', w: 2.2 },
-  ],
-  anchors: {
-    HEAD: [148, 118, 18], MUZZLE: [114, 144, 10], NOSE: [100, 138, 5], MOUTH: [113, 156, 6], EYES: [132, 119, 6],
-    EAR_NEAR: [158, 88, 9], EAR_FAR: [134, 84, 6], NECK: [180, 168, 14], CHEST: [238, 232, 24], ABDOMEN: [345, 232, 26],
-    BACK: [310, 180, 26], RUMP: [440, 220, 20], TAIL: [532, 168, 10], PERINEUM: [463, 216, 5],
-    FORELEG_NEAR: [233, 292, 10], FOREPAW_NEAR: [230, 344, 7], FORELEG_FAR: [258, 292, 9], FOREPAW_FAR: [254, 341, 6],
-    HINDLEG_NEAR: [424, 262, 14], HINDPAW_NEAR: [420, 344, 7], HINDLEG_FAR: [400, 262, 12], HINDPAW_FAR: [400, 340, 6],
-  },
+  w: 1000, h: 716, img: cat, mean: 0.34, natural: /tabby|تابي|brown|بني/i,
+  keep: ['EYES', 'NOSE'],
   listOnly: ['SKIN', 'CONDITION'],
+  shapes: shapes([
+    ['HINDLEG_FAR', '665,575 700,553 714,590 690,612'],
+    ['HINDPAW_FAR', '630,588 665,570 692,585 688,614 642,617'],
+    ['TAIL', '868,222 922,243 955,290 950,400 885,485 780,515 747,498 760,468 848,425 865,330 850,300 880,288'],
+    ['PERINEUM', '818,320 857,323 843,372 812,372'],
+    ['BACK', '288,128 420,155 560,162 740,182 740,270 330,270 330,180'],
+    ['CHEST', '213,302 330,270 460,270 460,463 400,455 320,442 236,367'],
+    ['ABDOMEN', '460,270 650,270 620,380 600,440 645,528 598,523 540,478 460,463'],
+    ['NECK', '185,92 288,128 330,180 330,270 213,307 180,260 200,200 205,150'],
+    ['RUMP', '740,182 820,203 902,235 882,290 820,320 650,320 650,270 740,270'],
+    ['HEAD', '58,152 110,92 185,92 206,150 202,245 150,252 100,235 95,190 58,185'],
+    ['EAR_FAR', '80,33 157,88 115,98 98,102'],
+    ['EAR_NEAR', '103,90 162,110 178,152 140,147 110,115'],
+    ['MUZZLE', '56,205 95,200 122,233 100,245 63,235'],
+    ['MOUTH', '63,236 120,232 152,250 90,262'],
+    ['NOSE', '46,215 62,206 69,230 55,240'],
+    ['EYES', '62,190 90,187 99,200 75,212'],
+    ['FORELEG_NEAR', '298,420 402,442 394,540 382,560 333,545 326,470'],
+    ['FOREPAW_NEAR', '315,582 328,545 388,550 384,602 330,610'],
+    ['HINDLEG_NEAR', '650,320 820,320 814,372 800,420 767,470 784,560 757,612 710,600 700,560 650,527 600,440 620,380'],
+    ['HINDPAW_NEAR', '627,642 660,615 710,600 757,612 702,668 648,668'],
+  ]),
 };
-
 const HAMSTER: BodyModel = {
-  w: 640, h: 370, texture: 'fur',
-  torso: 'M 178 262 C 176 196 236 150 330 150 C 424 150 482 196 482 256 C 482 312 432 338 334 338 C 240 338 180 318 178 262 Z',
-  shapes: [
-    { part: 'FORELEG_FAR', role: 'pad', far: true, d: 'M 268 330 C 266 322 276 318 286 322 L 292 342 L 268 344 Z' },
-    { part: 'HINDLEG_FAR', role: 'pad', far: true, d: 'M 404 326 C 404 316 420 312 430 318 L 436 342 L 404 344 Z' },
-    { part: 'EAR_FAR', role: 'coat', far: true, d: 'M 226 178 C 222 162 236 154 246 162 C 252 170 246 182 236 184 Z' },
-    { part: 'TAIL', role: 'skin', d: 'M 478 266 C 492 264 501 271 499 280 C 495 287 484 285 477 280 Z' },
-    { part: 'HEAD', role: 'coat', clip: true, d: 'M 150 120 L 262 120 L 262 360 L 150 360 Z' },
-    { part: 'BACK', role: 'coat', clip: true, d: 'M 262 120 L 430 120 L 430 236 L 262 236 Z' },
-    { part: 'CHEST', role: 'belly', clip: true, d: 'M 262 236 L 330 236 L 330 360 L 262 360 Z' },
-    { part: 'ABDOMEN', role: 'belly', clip: true, d: 'M 330 236 L 430 236 L 430 360 L 330 360 Z' },
-    { part: 'RUMP', role: 'coat', clip: true, d: 'M 430 120 L 500 120 L 500 360 L 430 360 Z' },
-    { part: 'PERINEUM', role: 'skin', d: 'M 468 290 C 477 289 483 298 479 307 C 471 310 465 301 468 290 Z' },
-    { part: 'FLANK_GLANDS', role: 'coat', d: 'M 390 246 C 390 237 401 232 410 236 C 417 241 416 253 407 256 C 398 258 390 254 390 246 Z' },
-    { part: 'CHEEK_POUCHES', role: 'belly', d: 'M 186 282 C 186 262 206 252 228 256 C 250 260 258 280 250 296 C 242 310 214 312 198 304 C 190 299 186 292 186 282 Z' },
-    { part: 'NOSE', role: 'nose', d: 'M 171 258 C 171 251 179 248 185 252 C 188 256 186 264 180 266 C 175 266 171 263 171 258 Z' },
-    { part: 'INCISORS', role: 'tooth', d: 'M 181 274 L 192 274 L 191 291 C 189 294 184 294 182 291 Z' },
-    { part: 'EYES', role: 'eye', d: 'M 197 226 A 9 9 0 1 0 215 226 A 9 9 0 1 0 197 226 Z' },
-    { part: 'EAR_NEAR', role: 'coat', d: 'M 244 172 C 240 152 262 144 272 158 C 278 170 268 184 256 186 Z' },
-    { part: 'FORELEG_NEAR', role: 'pad', d: 'M 240 328 C 238 320 250 316 260 320 L 266 342 C 258 348 242 348 236 344 Z' },
-    { part: 'HINDLEG_NEAR', role: 'pad', d: 'M 420 322 C 420 312 440 308 452 316 L 460 344 C 448 350 424 350 416 344 Z' },
-  ],
-  decor: [
-    { d: 'M 249 170 C 248 160 260 156 265 163 C 268 170 262 178 255 179 Z', fill: '#e7a7a6' },
-    { d: 'M 202 222 a 2.6 2.6 0 1 0 5.2 0 a 2.6 2.6 0 1 0 -5.2 0', fill: '#fff' },
-    { d: 'M 176 262 L 140 254 M 176 266 L 138 268 M 178 270 L 142 282', stroke: '#6b5b4b', w: 0.8 },
-    { d: 'M 237 345 l -2 3 M 243 347 l -2 3 M 249 347 l -2 3', stroke: '#b98a86', w: 1 },
-  ],
-  anchors: {
-    HEAD: [222, 200, 20], NOSE: [179, 258, 5], INCISORS: [186, 284, 5], CHEEK_POUCHES: [222, 282, 16], EYES: [206, 226, 6],
-    EAR_NEAR: [258, 168, 8], EAR_FAR: [236, 172, 6], BACK: [345, 190, 28], CHEST: [296, 290, 18], ABDOMEN: [380, 296, 20],
-    RUMP: [455, 250, 16], FLANK_GLANDS: [403, 246, 7], TAIL: [489, 275, 6], PERINEUM: [474, 299, 5],
-    FORELEG_NEAR: [251, 334, 7], FORELEG_FAR: [279, 333, 6], HINDLEG_NEAR: [438, 332, 9], HINDLEG_FAR: [420, 330, 7],
-  },
-  listOnly: ['SKIN', 'CONDITION'],
+  w: 1000, h: 730, img: hamster, mean: 0.52, natural: /gold|ذهبي|orange|ginger|برتقالي|مشمشي/i,
+  keep: ['EYES', 'NOSE'],
+  listOnly: ['TAIL', 'PERINEUM', 'SKIN', 'CONDITION'],
+  shapes: shapes([
+    ['BACK', '400,85 480,36 620,50 762,120 825,200 700,215 690,170 630,118 560,130'],
+    ['RUMP', '762,120 845,250 856,400 802,435 780,300 760,220 700,215'],
+    ['ABDOMEN', '720,300 780,300 802,435 750,500 700,520 740,400'],
+    ['CHEST', '498,582 560,550 690,500 745,520 650,605 540,612'],
+    ['FLANK_GLANDS', '690,230 760,220 790,300 760,365 715,300'],
+    ['HEAD', '285,125 400,85 560,130 600,160 575,270 600,300 625,420 560,500 480,592 400,645 290,625 235,520 205,400 212,280 270,255'],
+    ['EAR_FAR', '203,108 300,118 288,230 250,268 205,200'],
+    ['CHEEK_POUCHES', '560,330 680,300 742,400 700,500 560,560 480,592 520,480'],
+    ['INCISORS', '303,602 402,602 380,650 300,650'],
+    ['NOSE', '288,545 330,518 387,545 382,592 345,612 298,597'],
+    ['EYES', '272,385 295,358 306,425 285,424'],
+    ['EYES', '428,440 440,395 485,378 502,410 487,452 450,460'],
+    ['EAR_NEAR', '588,150 630,115 693,170 684,250 625,293 568,265'],
+    ['FORELEG_NEAR', '488,645 500,600 560,588 605,605 560,642 508,658'],
+    ['HINDLEG_NEAR', '748,492 765,453 808,450 803,503 753,528'],
+  ]),
 };
-
 const TURTLE: BodyModel = {
-  w: 640, h: 340, texture: 'scale',
-  torso: 'M 190 246 C 194 162 288 110 370 110 C 456 110 530 162 536 240 C 538 252 528 258 518 256 L 206 258 C 196 258 189 254 190 246 Z',
-  shapes: [
-    { part: 'FORELIMB_FAR', role: 'scale', far: true, d: 'M 246 256 C 240 274 236 296 238 314 L 264 316 C 268 296 270 276 272 258 Z' },
-    { part: 'HINDLIMB_FAR', role: 'scale', far: true, d: 'M 448 256 C 456 276 462 298 460 314 L 486 314 C 488 294 484 274 474 256 Z' },
-    { part: 'TAIL', role: 'scale', d: 'M 530 236 C 552 242 568 254 576 262 C 560 263 544 258 526 252 Z' },
-    { part: 'CLOACA', role: 'skin', d: 'M 524 249 C 531 246 538 251 536 258 C 529 261 523 256 524 249 Z' },
-    { part: 'PLASTRON', role: 'plastron', d: 'M 206 254 L 520 254 C 516 272 500 282 480 282 L 240 282 C 222 282 210 272 206 254 Z' },
-    { part: 'CARAPACE', role: 'shell', d: 'M 190 246 C 194 162 288 110 370 110 C 456 110 530 162 536 240 C 538 252 528 258 518 256 L 206 258 C 196 258 189 254 190 246 Z' },
-    { part: 'NECK', role: 'scale', d: 'M 214 232 C 190 226 166 214 146 212 L 144 250 C 166 250 190 256 214 258 Z' },
-    { part: 'HEAD', role: 'scale', d: 'M 92 214 C 94 192 122 184 148 196 C 162 204 162 238 148 248 C 128 258 98 250 92 234 Z' },
-    { part: 'BEAK', role: 'beak', d: 'M 92 220 C 83 227 85 244 100 248 C 107 246 111 239 108 231 C 104 225 98 221 92 220 Z' },
-    { part: 'EARS', role: 'scale2', d: 'M 133 224 A 7.5 7.5 0 1 0 148 224 A 7.5 7.5 0 1 0 133 224 Z' },
-    { part: 'EYES', role: 'eye', d: 'M 109 207 A 7 7 0 1 0 123 207 A 7 7 0 1 0 109 207 Z' },
-    { part: 'FORELIMB_NEAR', role: 'scale', d: 'M 214 254 C 204 272 196 298 198 318 L 230 320 C 236 298 240 276 244 258 Z' },
-    { part: 'HINDLIMB_NEAR', role: 'scale', d: 'M 470 254 C 480 274 488 300 485 320 L 516 320 C 518 296 512 272 500 254 Z' },
-  ],
-  decor: [
-    // scutes: the marginal ring, the vertebral row and the costal dividers
-    { d: 'M 204 236 C 222 170 300 132 370 132 C 446 132 510 170 524 234', stroke: 'rgba(0,0,0,.35)', w: 2, clip: true },
-    { d: 'M 300 140 C 334 124 408 124 440 142 M 290 150 L 282 234 M 370 132 L 370 236 M 452 148 L 462 234 M 330 132 L 328 236 M 412 134 L 416 236', stroke: 'rgba(0,0,0,.3)', w: 1.6, clip: true },
-    { d: 'M 222 210 L 206 220 M 244 178 L 230 166 M 290 148 L 282 132 M 370 132 L 370 112 M 452 148 L 462 132 M 500 182 L 516 172 M 520 222 L 534 222', stroke: 'rgba(0,0,0,.3)', w: 1.4, clip: true },
-    { d: 'M 240 258 L 240 280 M 300 258 L 300 282 M 370 258 L 370 282 M 440 258 L 440 282', stroke: 'rgba(0,0,0,.18)', w: 1.2 },
-    // yellow stripes on head and neck (sliders and many terrapins)
-    { d: 'M 100 236 C 120 240 140 236 156 228 M 150 232 C 176 236 196 240 212 244 M 112 196 C 124 192 136 194 146 200', stroke: '#e6cf5c', w: 2.2 },
-    { d: 'M 113 205 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0', fill: '#fff' },
-    { d: 'M 200 318 l -4 5 M 208 319 l -3 5 M 216 319 l -2 5 M 488 320 l -3 5 M 497 320 l -2 5 M 506 320 l -1 5', stroke: '#2e2a20', w: 1.6 },
-  ],
-  anchors: {
-    HEAD: [130, 222, 14], BEAK: [98, 236, 7], EYES: [116, 207, 6], EARS: [141, 224, 6], NECK: [180, 236, 12],
-    CARAPACE: [365, 190, 34], PLASTRON: [360, 268, 18], TAIL: [552, 252, 7], CLOACA: [530, 253, 5],
-    FORELIMB_NEAR: [218, 292, 11], FORELIMB_FAR: [254, 290, 9], HINDLIMB_NEAR: [494, 290, 11], HINDLIMB_FAR: [468, 288, 9],
-  },
-  listOnly: ['SKIN', 'CONDITION'],
+  w: 1000, h: 598, img: turtle, mean: 0.4, natural: /./,
+  keep: [],
+  listOnly: ['TAIL', 'CLOACA', 'SKIN', 'CONDITION'],
+  shapes: shapes([
+    ['PLASTRON', '175,342 290,330 307,432 200,398'],
+    ['PLASTRON', '500,395 800,400 702,458 600,482 430,464 480,432'],
+    ['FORELIMB_FAR', '95,283 192,300 176,360 190,444 78,448 42,405 62,340'],
+    ['HINDLIMB_NEAR', '792,400 888,393 910,474 786,482'],
+    ['CARAPACE', '207,162 300,106 430,50 500,33 620,45 742,106 824,200 864,270 960,350 902,394 800,400 520,398 480,340 400,290 280,225'],
+    ['NECK', '200,178 250,180 282,230 277,328 200,302 190,250'],
+    ['HEAD', '72,215 110,167 200,168 217,230 200,302 120,287 88,260'],
+    ['BEAK', '72,220 95,213 126,262 121,292 95,287 75,262'],
+    ['EARS', '200,235 235,235 235,277 203,277'],
+    ['EYES', '143,208 155,190 178,190 187,210 172,227 150,224'],
+    ['FORELIMB_NEAR', '273,253 330,258 402,310 490,380 490,432 436,440 438,502 382,555 318,540 298,462 288,350'],
+  ]),
 };
-
 const BIRD: BodyModel = {
-  w: 640, h: 410, texture: 'feather',
-  torso: 'M 268 128 C 228 140 212 200 222 252 C 232 302 268 332 308 332 C 344 332 362 302 356 260 C 350 200 318 132 268 128 Z',
-  shapes: [
-    { part: 'WING_FAR', role: 'coat', far: true, d: 'M 318 134 C 362 150 386 214 382 276 C 380 318 390 352 404 380 C 380 372 360 340 346 300 L 330 220 Z' },
-    { part: 'TAIL', role: 'coat', d: 'M 326 312 C 342 346 360 388 374 404 L 394 398 C 380 366 364 330 352 302 Z' },
-    { part: 'CROP', role: 'face', clip: true, d: 'M 180 130 L 272 130 L 272 205 L 180 205 Z' },
-    { part: 'KEEL', role: 'belly', clip: true, d: 'M 180 205 L 290 205 L 290 276 L 180 276 Z' },
-    { part: 'ABDOMEN', role: 'belly', clip: true, d: 'M 180 276 L 400 276 L 400 360 L 180 360 Z' },
-    { part: 'BACK', role: 'coat', clip: true, d: 'M 272 100 L 400 100 L 400 276 L 290 276 L 290 205 L 272 205 Z' },
-    { part: 'PREEN_GLAND', role: 'skin', d: 'M 343 300 C 349 295 358 299 356 307 C 350 312 342 308 343 300 Z' },
-    { part: 'VENT', role: 'skin', d: 'M 305 326 C 311 321 322 323 322 331 C 316 336 306 334 305 326 Z' },
-    { part: 'HEAD', role: 'face', d: 'M 230 104 C 230 74 254 58 282 60 C 312 62 326 90 318 118 C 312 140 290 150 268 148 C 245 146 230 128 230 104 Z' },
-    { part: 'BEAK', role: 'beak', d: 'M 238 94 C 218 92 203 107 207 126 C 211 141 222 143 226 132 C 225 122 232 115 243 116 Z' },
-    { part: 'CERE', role: 'cere', d: 'M 227 92 C 231 85 241 85 245 92 C 241 99 231 100 227 92 Z' },
-    { part: 'EYES', role: 'eye', d: 'M 251 97 A 7 7 0 1 0 265 97 A 7 7 0 1 0 251 97 Z' },
-    { part: 'WING_NEAR', role: 'coat', d: 'M 298 140 C 344 150 370 212 368 270 C 366 320 378 356 394 384 C 360 370 330 330 312 292 C 296 256 286 200 298 140 Z' },
-    { part: 'LEG_FAR', role: 'pad', far: true, d: 'M 300 328 L 312 328 L 314 345 L 302 345 Z' },
-    { part: 'LEG_NEAR', role: 'pad', d: 'M 282 324 L 296 324 L 298 345 L 284 345 Z' },
-    { part: 'FOOT_FAR', role: 'pad', far: true, d: 'M 296 345 C 294 353 302 359 322 355 L 330 351 C 322 343 308 341 296 345 Z' },
-    { part: 'FOOT_NEAR', role: 'pad', d: 'M 270 345 C 268 353 276 359 300 355 L 312 350 C 304 342 288 340 270 345 Z' },
-  ],
-  decor: [
-    // the perch, then feather rows on the wing and the cheek spot
-    { d: 'M 150 352 L 470 352 C 476 352 476 366 470 366 L 150 366 C 144 366 144 352 150 352 Z', fill: '#8a6240' },
-    { d: 'M 306 170 q 14 8 28 2 M 304 196 q 18 10 36 2 M 306 222 q 20 10 40 2 M 312 248 q 20 10 42 2 M 320 274 q 20 10 40 2 M 330 300 q 18 10 36 2 M 342 326 q 14 8 30 2', stroke: 'rgba(0,0,0,.28)', w: 1.4 },
-    { d: 'M 330 330 L 372 392 M 340 324 L 384 394', stroke: 'rgba(0,0,0,.22)', w: 1.2 },
-    { d: 'M 255 96 a 2.2 2.2 0 1 0 4.4 0 a 2.2 2.2 0 1 0 -4.4 0', fill: '#fff' },
-    { d: 'M 252 128 a 6 5 0 1 0 12 0 a 6 5 0 1 0 -12 0', fill: '#3d5bb5' },
-  ],
-  anchors: {
-    HEAD: [284, 100, 16], BEAK: [218, 120, 8], CERE: [236, 92, 5], EYES: [258, 97, 6], CROP: [242, 178, 14],
-    KEEL: [246, 240, 16], ABDOMEN: [288, 302, 14], BACK: [318, 170, 14], WING_NEAR: [338, 250, 18], WING_FAR: [372, 230, 12],
-    TAIL: [362, 362, 10], PREEN_GLAND: [350, 303, 5], VENT: [314, 328, 5], LEG_NEAR: [290, 334, 5], LEG_FAR: [307, 336, 4],
-    FOOT_NEAR: [290, 350, 6], FOOT_FAR: [314, 350, 5],
-  },
+  w: 1000, h: 730, img: bird, mean: 0.42, natural: /green|أخضر|اخضر|yellow|أصفر|اصفر/i,
+  keep: ['EYES', 'BEAK', 'CERE', 'LEG_NEAR', 'LEG_FAR', 'FOOT_NEAR', 'FOOT_FAR'],
   listOnly: ['FEATHERS', 'CONDITION'],
+  shapes: shapes([
+    ['TAIL', '640,335 700,358 800,412 892,443 958,500 902,516 700,428 600,408 610,360'],
+    ['BACK', '285,102 340,111 465,186 560,250 660,335 560,260 440,190 330,175 258,155'],
+    ['KEEL', '128,250 230,240 300,270 370,290 330,445 240,394 155,312'],
+    ['ABDOMEN', '370,290 560,340 600,408 560,438 480,446 330,445'],
+    ['CROP', '93,140 180,160 240,180 230,240 128,252 102,200'],
+    ['VENT', '556,405 602,398 602,428 562,440'],
+    ['HEAD', '93,85 140,43 190,35 252,62 287,103 260,155 180,160 120,150 105,130'],
+    ['BEAK', '46,118 100,78 131,110 126,137 95,141'],
+    ['CERE', '95,85 118,88 129,110 108,108'],
+    ['EYES', '143,100 155,85 178,86 187,100 172,117 152,114'],
+    ['WING_NEAR', '240,180 330,175 440,190 560,260 650,335 704,367 560,340 400,295 300,270'],
+    ['PREEN_GLAND', '598,335 650,343 646,367 598,360'],
+    ['LEG_FAR', '368,445 422,445 407,487 342,552 320,547 373,480'],
+    ['FOOT_FAR', '225,600 240,573 320,543 412,548 402,577 330,582 282,597 257,668 238,652'],
+    ['LEG_NEAR', '423,425 482,425 472,487 422,567 403,557 433,490'],
+    ['FOOT_NEAR', '315,607 340,578 410,553 522,558 522,588 420,592 362,607 332,684 312,662'],
+  ]),
 };
 
 export const BODY_MODELS: Record<BodyAnimal, BodyModel> = { DOG, CAT, HAMSTER, TURTLE, BIRD };
@@ -313,46 +260,41 @@ export const BODY_SHADES: Record<string, string> = {
 };
 
 // ---------------------------------------------------------------- colours
-/** The coat / plumage / shell colour from the pet's "Colour" text (English or Arabic); the second colour named
- *  (e.g. "Black & tan") becomes the belly and legs. */
+/** The coat / plumage colour from the pet's "Colour" text (English or Arabic): the first colour named. */
 const WORDS: [RegExp, string][] = [
-  [/black|أسود|اسود/i, '#2b2624'], [/white|أبيض|ابيض/i, '#f1eee8'], [/cream|كريمي|بيج|beige/i, '#e7d4b0'],
-  [/gold|ذهبي/i, '#d39f4d'], [/yellow|أصفر|اصفر|lutino/i, '#e9cc4c'], [/fawn|tan|sandy|برونزي/i, '#c8955a'],
-  [/chocolate|brown|liver|بني/i, '#7a5034'], [/ginger|orange|red|برتقالي|أحمر|احمر|مشمشي/i, '#c8743a'],
-  [/silver|فضي/i, '#b8b8b4'], [/grey|gray|blue|رمادي|أزرق|ازرق/i, '#8f8e8c'], [/green|أخضر|اخضر|olive|زيتوني/i, '#6fae45'],
-  [/tabby|تابي/i, '#9a8466'], [/brindle/i, '#6a4b33'], [/tortoise|calico|شيرازي/i, '#7e5a3a'],
+  [/black|أسود|اسود/i, '#2b2624'], [/white|أبيض|ابيض/i, '#ece7df'], [/cream|كريمي|بيج|beige/i, '#dfcaa4'],
+  [/gold|ذهبي/i, '#c8954a'], [/yellow|أصفر|اصفر|lutino/i, '#dcc04a'], [/fawn|tan|sandy|برونزي/i, '#bb8a55'],
+  [/chocolate|brown|liver|بني/i, '#6e4830'], [/ginger|orange|red|برتقالي|أحمر|احمر|مشمشي/i, '#bd7038'],
+  [/silver|فضي/i, '#adadaa'], [/grey|gray|blue|رمادي|أزرق|ازرق/i, '#807f7e'], [/green|أخضر|اخضر|olive|زيتوني/i, '#6a9c45'],
+  [/tabby|تابي/i, '#8c785c'], [/brindle/i, '#5f4431'], [/tortoise|calico|شيرازي/i, '#76553a'],
 ];
-const BIRD_BLUE: [RegExp, string] = [/blue|أزرق|ازرق/i, '#5d8fd8'];
-const DEFAULTS: Record<BodyAnimal, [string, string]> = {
-  DOG: ['#c8955a', '#e2bf8e'], CAT: ['#8f8e8c', '#d6d2cb'], HAMSTER: ['#d49a55', '#f3ece2'],
-  TURTLE: ['#5f5a34', '#d7c58a'], BIRD: ['#6fae45', '#ead45a'],
-};
-function coloursIn(text: string, a: BodyAnimal): string[] {
-  const table = a === 'BIRD' ? [BIRD_BLUE, ...WORDS] : WORDS;
-  const hits: { at: number; hex: string }[] = [];
-  for (const [re, hex] of table) {
+const BIRD_BLUE: [RegExp, string] = [/blue|أزرق|ازرق/i, '#4f80c4'];
+
+/** The colour to give the photograph's coat, or null when its own colours are already right (or none is recorded). */
+export function coatColour(a: BodyAnimal, colorText: string | null | undefined): string | null {
+  const text = colorText ?? '';
+  if (!text.trim() || BODY_MODELS[a].natural.test(text)) return null;
+  let first: { at: number; hex: string } | null = null;
+  for (const [re, hex] of a === 'BIRD' ? [BIRD_BLUE, ...WORDS] : WORDS) {
     const m = text.match(re);
-    if (m && m.index != null && !hits.some((h) => h.hex === hex)) hits.push({ at: m.index, hex });
+    if (m?.index != null && (!first || m.index < first.at)) first = { at: m.index, hex };
   }
-  return hits.sort((x, y) => x.at - y.at).map((h) => h.hex);
+  return first?.hex ?? null;
 }
 
-export interface Palette { [role: string]: string }
-export function bodyPalette(a: BodyAnimal, colorText: string | null | undefined, irisHex: string): Palette {
-  const found = coloursIn(colorText ?? '', a);
-  const [d1, d2] = DEFAULTS[a];
-  const coat = found[0] ?? d1;
-  const second = found[1] ?? (found[0] ? mixHex(coat, '#f4efe6', coat === '#2b2624' ? 0.15 : 0.35) : d2);
-  // A bird's body is one colour; the second colour (or yellow) is its face and throat.
-  const belly = a === 'BIRD' ? coat : second;
-  const p: Palette = {
-    coat, belly, face: a === 'BIRD' ? (found[1] ?? d2) : coat, skin: '#e6aaa6', nose: a === 'DOG' ? '#2a2222' : '#de9aa2', lip: a === 'DOG' ? shadeHex(second, -0.35) : '#c98a8f',
-    pad: a === 'DOG' || a === 'CAT' ? shadeHex(belly, -0.1) : a === 'BIRD' ? '#b7a39d' : '#efb9b6', eye: irisHex, tooth: '#e9b45a',
-    beak: a === 'TURTLE' ? '#3f3a2a' : '#efe3c4', cere: '#c9b28d',
-    shell: a === 'TURTLE' ? coat : '#5f5a34', plastron: '#d7c58a', scale: a === 'TURTLE' ? '#6b7a40' : '#6b7a40', scale2: '#8a9a55',
-  };
-  if (a === 'TURTLE') { p.shell = coat; p.scale = found[1] ?? '#6b7a40'; }
-  return p;
+/** Lookup tables (feComponentTransfer) that turn the photograph's brightness into shades of the coat colour, so hair,
+ *  folds and shadows stay as photographed. A pale coat on a dark photograph is lifted; its darkest tones stay shadows. */
+export function coatTables(coat: string, mean: number): [string, string, string] {
+  const lum = hexToRgb(coat).reduce((s, v, i) => s + (v / 255) * [0.3, 0.59, 0.11][i], 0);
+  const lift = 1 - 0.45 * lum;
+  const dark = shadeHex(coat, -0.88 + 0.3 * lum);
+  const point = Math.min(0.9, mean * (1 + 0.95 * lum * lum)); // the brightness that shows as the coat's own colour
+  const steps = Array.from({ length: 33 }, (_, i) => {
+    const k = i / 32 / point;
+    const hex = k < 1 ? mixHex(dark, coat, k ** lift) : mixHex(coat, '#ffffff', ((k - 1) / (1 / point - 1)) * (0.35 + 0.35 * lum));
+    return hexToRgb(hex).map((v) => (v / 255).toFixed(3));
+  });
+  return [0, 1, 2].map((c) => steps.map((s) => s[c]).join(' ')) as [string, string, string];
 }
 
 /** A part's name in the UI language: species-specific wording first (e.g. a bird's "Back"), then the general one. */

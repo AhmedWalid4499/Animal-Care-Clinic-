@@ -172,7 +172,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 600,
     title: 'Animal Care Clinic',
-    backgroundColor: '#ffffff',
+    backgroundColor: '#dfeceb', // the splash's, so the window never flashes white
     autoHideMenuBar: true,
     show: !isSmoke && !startHidden(),
     icon: path.join(__dirname, '..', 'build', 'icon.png'),

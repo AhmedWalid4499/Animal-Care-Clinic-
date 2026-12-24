@@ -857,7 +857,7 @@ await step('assistant pre-diagnosis for a new patient', async () => {
   await win.getByLabel('Phone', { exact: true }).fill('01055501234');
   await win.getByLabel("Owner's name").fill('Hoda Sami');
   await win.getByLabel("Pet's name").fill('Simba');
-  await win.getByLabel('Species').selectOption('CAT');
+  await win.getByRole('radio', { name: 'Cat' }).check();
   await shot('assistant-new-patient');
   await win.getByRole('button', { name: 'Add patient and continue' }).click();
   await win.waitForSelector('.seg.urgency');

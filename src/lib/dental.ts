@@ -236,6 +236,10 @@ export function shadeHex(hex: string, amount: number): string {
   const b = f(n & 255);
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
+export function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 export function mixHex(a: string, b: string, t: number): string {
   const x = parseInt(a.slice(1), 16);
   const y = parseInt(b.slice(1), 16);

@@ -8,6 +8,9 @@ import { applyClinicDetails, seedBase, seedDemo } from './db/seed';
 import { isDesktop, platform } from './lib/platform';
 import { claimDatabase, onTakeOver, takeOverDatabase } from './lib/oneWindow';
 import { CLINIC_LOGO_DATA_URL as clinicLogo } from './assets/clinic-logo';
+import { SPECIES_PHOTO } from './lib/animals';
+import { BODY_MODELS } from './lib/body';
+import { hideSplash } from './lib/splash';
 import { AppProvider } from './lib/app';
 import { App } from './App';
 import type { Locale } from './db/types';
@@ -77,10 +80,13 @@ function Boot() {
       offTakeOver();
     };
   }, [takeOver]);
+  const settled = state.ready || !!state.error || !!state.elsewhere;
+  useEffect(() => {
+    if (settled) hideSplash();
+  }, [settled]);
   if (state.elsewhere) return <OpenElsewhere onUseHere={() => setTakeOver((n) => n + 1)} />;
   if (state.error) return <pre style={{ padding: 24, color: '#b3261e' }}>{state.error}</pre>;
-  if (!state.ready)
-    return <div style={{ display: 'grid', placeItems: 'center', height: '100vh', color: '#5b636b', fontFamily: 'system-ui' }}>…</div>;
+  if (!state.ready) return null; // the splash is still up
   return (
     <AppProvider defaultLocale={state.locale}>
       <App firstRun={state.firstRun} />
@@ -92,6 +98,10 @@ function Boot() {
 if (__CLOUD__ && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {
     /* no push on this browser */
+  });
+  // Fetch the animal photographs once, so the service worker has them when the connection is gone.
+  void navigator.serviceWorker.ready.then(() => {
+    for (const src of [...Object.values(SPECIES_PHOTO), ...Object.values(BODY_MODELS).map((m) => m.img)]) if (src) new Image().src = src;
   });
 }
 

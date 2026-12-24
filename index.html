@@ -4,10 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!--CSP-->
+    <!-- Splash: painted before any script runs; src/lib/splash.ts takes it away. No text, so it suits both languages. -->
+    <style>
+      #splash { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; background: #dfeceb; overflow: hidden; transition: opacity .24s ease-out; }
+      #splash.out { opacity: 0; pointer-events: none; }
+      #splash .mark { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; }
+      #splash .mark img { width: min(380px, 70vw); height: auto; }
+      #splash .bar { width: 148px; height: 3px; border-radius: 2px; background: #bfd5d4; overflow: hidden; }
+      #splash .bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #2e6f73; animation: splash-bar 1.1s ease-in-out infinite; }
+      #splash .group { display: block; flex: none; width: max(min(960px, 92vw), 420px); height: auto; max-height: 54vh; object-fit: contain; object-position: bottom; animation: splash-up .5s cubic-bezier(.2, .7, .2, 1) both; }
+      @keyframes splash-bar { from { transform: translateX(-110%); } to { transform: translateX(270%); } }
+      @keyframes splash-up { from { transform: translateY(9%); } to { transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #splash, #splash * { transition: none; animation: none !important; } #splash .bar i { width: 100%; } }
+    </style>
     <title>Animal Care Clinic</title>
   </head>
   <body>
     <div id="root"></div>
+    <div id="splash" aria-hidden="true">
+      <div class="mark"><img src="/src/assets/clinic-logo.png" alt="" width="444" height="163" /><div class="bar" dir="ltr"><i></i></div></div>
+      <img class="group" src="/src/assets/animals/group.webp" alt="" width="1613" height="760" />
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

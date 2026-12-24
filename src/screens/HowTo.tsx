@@ -7,6 +7,7 @@ import { addHelpVideo, archiveHelpVideo, listHelpVideos, replaceHelpVideo, updat
 import { uuid } from '../db/core';
 import { VIDEO_CATEGORIES, type HelpVideo, type VideoCategory } from '../db/types';
 import { Confirm, Dialog, Field, Icon } from '../components/ui';
+import { PHOTO_CREDITS, PHOTO_LICENCE } from '../lib/animals';
 import { PageHead } from '../components/Layout';
 import { isDesktop } from '../lib/platform';
 import { BUILTIN_VIDEOS, MAX_VIDEO_BYTES, builtinSrc, hasBuiltinVideos, forgetVideo, keepVideo, openInPlayer, pickVideo, syncVideos, useVideoFiles, videoSrc, waitingUpload, type BuiltinVideo, type PickedVideo } from '../lib/videos';
@@ -44,6 +45,13 @@ export function HowTo() {
           </section>
         );
       })}
+      <details className="credits">
+        <summary>{t('howto.credits')}</summary>
+        <p className="muted small">{t('howto.creditsHint')} <a href={PHOTO_LICENCE} target="_blank" rel="noreferrer">CC BY 2.0</a></p>
+        <ul>
+          {PHOTO_CREDITS.map((c) => <li key={c.url}><span>{t(`species.${c.species}`)}</span> <a href={c.url} target="_blank" rel="noreferrer"><bdi>{c.title}</bdi></a> <bdi>{c.by}</bdi></li>)}
+        </ul>
+      </details>
       {adding && <VideoDialog category={adding} onClose={() => setAdding(null)} />}
       {editing && <VideoDialog video={editing} onClose={() => setEditing(null)} />}
     </div>

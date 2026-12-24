@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { getOwner, getPet, microchipTaken, savePet, searchOwners, type PetInput } from '../db/repo';
-import { Field, PetAvatar, Section, imageToDataUrl } from '../components/ui';
+import { Field, PetAvatar, Section, SpeciesPicker, imageToDataUrl } from '../components/ui';
 import { PageHead } from '../components/Layout';
-import { ALERT_FLAGS, EYE_COLORS, PET_STATUS, SEXES, SPECIES, type EyeColor, type Pet } from '../db/types';
+import { ALERT_FLAGS, EYE_COLORS, PET_STATUS, SEXES, type EyeColor, type Pet } from '../db/types';
 import { eyeHex } from '../lib/vision';
 import { today } from '../lib/dates';
 
@@ -51,14 +51,12 @@ export function PetFormPage() {
             {f.photo_url && <button type="button" className="btn ghost" onClick={() => set('photo_url', null)}>{t('common.remove')}</button>}
           </div>
         </div>
+        <Field label={t('pets.species')} group>
+          <SpeciesPicker value={f.species} onChange={(s) => set('species', s)} />
+        </Field>
         <div className="grid g2">
           <Field label={t('pets.name')}>
             <input type="text" value={f.name} onChange={(e) => set('name', e.target.value)} required autoFocus />
-          </Field>
-          <Field label={t('pets.species')}>
-            <select value={f.species} onChange={(e) => set('species', e.target.value as Pet['species'])}>
-              {SPECIES.map((s) => <option key={s} value={s}>{t(`species.${s}`)}</option>)}
-            </select>
           </Field>
           <Field label={t('pets.breed')} optional>
             <input type="text" value={f.breed ?? ''} onChange={(e) => set('breed', e.target.value)} />
