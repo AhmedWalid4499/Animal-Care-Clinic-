@@ -17,6 +17,7 @@ import { PageHead } from '../components/Layout';
 import { QueueSection, useNow } from './IntakeForm';
 import { remindersLeft } from './Reminders';
 import { apptPet, apptWaText, useHoursLabel, useWorkingHours } from './Appointments';
+import group from '../assets/animals/group.webp';
 import { hoursOn } from '../lib/hours';
 
 const greeting = (h = new Date().getHours()) => (h < 12 ? 'login.morning' : h < 17 ? 'login.afternoon' : 'login.evening');
@@ -121,6 +122,7 @@ export function Dashboard() {
           title={`${t(greeting())}${firstName ? `${locale === 'ar' ? '، ' : ', '}${firstName}` : ''}`}
           sub={<Meta items={[fmt.longDay(d), hoursToday ? t('hours.openToday', { hours: hoursLabel(hoursToday) }) : t('hours.closedToday')]} />}
         />
+        <img className="dash-animals" src={group} alt="" width={1613} height={760} />
       </div>
 
       <nav className="quick" aria-label={t('dashboard.quick')}>

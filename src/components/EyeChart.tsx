@@ -10,6 +10,8 @@ import {
   EYE_CONDITIONS, EYE_PARTS, IRIS_COLORS, defaultEyeColor, eyeAge, eyeHex, irisAtAge, partKey,
   type EyePart, type EyeSide,
 } from '../lib/vision';
+import { BODY_MODELS, coatColour } from '../lib/body';
+import { CoatFilter } from './CoatFilter';
 import { FindingsList, HoverCard, Inspector, useChart, useHover, type ChartState, type Look, type PartInfo } from './ChartKit';
 import { Badge, Icon } from './ui';
 
@@ -39,8 +41,8 @@ function seeded(n: number) {
   return () => ((s = (s * 9301 + 49297) % 233280) / 233280);
 }
 
-function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
-  side: EyeSide; cat: boolean; adultIris: string; blue: number; closed: boolean; state: ChartState; uid: string;
+function Eye({ side, cat, coat, adultIris, blue, closed, state, uid, part }: {
+  side: EyeSide; cat: boolean; coat: string | null; adultIris: string; blue: number; closed: boolean; state: ChartState; uid: string;
   part: (k: string, label: string) => object;
 }) {
   const { t } = useApp();
@@ -61,8 +63,8 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
   const id = (k: string) => `${uid}-${side}-${k}`;
   const fibres = useMemo(() => {
     const rnd = seeded(side === 'OD' ? 7 : 11);
-    return Array.from({ length: 84 }, (_, i) => {
-      const a = (i / 84) * Math.PI * 2 + rnd() * 0.05;
+    return Array.from({ length: 190 }, (_, i) => {
+      const a = (i / 190) * Math.PI * 2 + rnd() * 0.05;
       const r0 = 14 + rnd() * 8;
       const r1 = 0.78 + rnd() * 0.2;
       return { a, r0, r1, light: rnd() > 0.5, o: 0.18 + rnd() * 0.25 };
@@ -71,6 +73,7 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
   const sclera = has('CONJUNCTIVA', 'JAUNDICE') ? '#efd77f' : has('CONJUNCTIVA', 'REDNESS') ? '#f0b9b3' : '#f3ece3';
   const lid = '#2b1c17';
   const skin = '#b99c7e';
+  const fur = BODY_MODELS[cat ? 'CAT' : 'DOG'];
   const lowerLid = has('EYELIDS', 'ECTROPION') ? `M ${g.med} C ${g.droop}, ${g.lat}` : g.lower;
   const mirror = side === 'OS' ? `translate(${VW} 0) scale(-1 1)` : undefined;
   const hs = side === 'OS' ? -1 : 1;
@@ -84,10 +87,14 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
   return (
     <svg viewBox={`0 0 ${VW} ${VH}`} style={{ direction: 'ltr' }} className="eye-svg" role="img" aria-label={t(`vision.eye${side}`)}>
       <defs>
-        <radialGradient id={id('fur')} cx="50%" cy="50%" r="60%">
-          <stop offset="0.55" stopColor={skin} />
-          <stop offset="1" stopColor={shadeHex(skin, -0.25)} />
+        <radialGradient id={id('hollow')} cx="50%" cy="50%" r="50%">
+          {[0.62, 0.58, 0.47, 0.33, 0.19, 0.09, 0.02, 0].map((o, i) => <stop key={i} offset={0.45 + (i / 7) * 0.55} stopColor="#1a100b" stopOpacity={o} />)}
         </radialGradient>
+        <linearGradient id={id('lid')} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0d0706" /><stop offset="0.55" stopColor="#3a2620" /><stop offset="1" stopColor="#6b4a40" />
+        </linearGradient>
+        <clipPath id={id('frame')}><rect width={VW} height={VH} rx={10} /></clipPath>
+        {coat && <CoatFilter id={id('coat')} coat={coat} mean={fur.mean} />}
         <radialGradient id={id('iris')} cx="50%" cy="50%" r="50%">
           <stop offset="0.12" stopColor={shadeHex(iris, -0.35)} />
           <stop offset="0.3" stopColor={shadeHex(iris, 0.28)} />
@@ -117,10 +124,18 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
         <clipPath id={id('open')}><path d={g.opening} /></clipPath>
         <clipPath id={id('pup')}><path d={pupil} /></clipPath>
         <clipPath id={id('cornea')}><circle cx={C[0]} cy={C[1]} r={r + 2} /></clipPath>
+        <filter id={id('blur')} x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="7" /></filter>
         <filter id={id('soft')} x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2" /></filter>
       </defs>
       <g transform={mirror}>
-        <rect x={0} y={0} width={VW} height={VH} rx={10} fill={`url(#${id('fur')})`} />
+        {/* fur around the eye: a close-up of the Body chart's photograph, in the pet's coat colour */}
+        <g clipPath={`url(#${id('frame')})`} pointerEvents="none">
+          <svg width={VW} height={VH} viewBox={cat ? '360 205 256 176' : '452 214 224 154'} preserveAspectRatio="xMidYMid slice">
+            <image href={fur.img} width={fur.w} height={fur.h} filter={coat ? `url(#${id('coat')})` : undefined} />
+          </svg>
+          <ellipse cx={C[0]} cy={C[1]} rx={150} ry={104} fill={`url(#${id('hollow')})`} />
+          <path d={g.opening} fill="none" stroke="#120a08" strokeWidth={16} opacity={0.6} filter={`url(#${id('soft')})`} />
+        </g>
         {has('EYELIDS', 'SWELLING') && <path d={g.opening} fill="none" stroke="#e3a097" strokeWidth={22 * sev('EYELIDS')} opacity={0.7} filter={`url(#${id('soft')})`} />}
         {closed || enucleated ? (
           <g {...part(partKey(side, 'EYELIDS'), t('vision.part.EYELIDS'))}>
@@ -154,7 +169,7 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
                 <circle cx={C[0]} cy={C[1]} r={r} fill={`url(#${id('iris')})`} />
                 {fibres.map((f, i) => (
                   <line key={i} x1={C[0] + Math.cos(f.a) * f.r0} y1={C[1] + Math.sin(f.a) * f.r0} x2={C[0] + Math.cos(f.a) * r * f.r1} y2={C[1] + Math.sin(f.a) * r * f.r1}
-                    stroke={f.light ? shadeHex(iris, 0.45) : shadeHex(iris, -0.45)} strokeWidth={0.9} opacity={f.o} />
+                    stroke={f.light ? shadeHex(iris, 0.45) : shadeHex(iris, -0.45)} strokeWidth={0.7} opacity={f.o} />
                 ))}
                 <circle cx={C[0]} cy={C[1]} r={r - 1} fill="none" stroke={shadeHex(iris, -0.65)} strokeWidth={3} opacity={0.55} />
                 {has('IRIS', 'UVEITIS') && <circle cx={C[0]} cy={C[1]} r={r} fill="#8c2f2a" opacity={0.32 * sev('IRIS')} />}
@@ -201,6 +216,14 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
               </g>
             </g>
 
+            {/* the upper lid's shadow on the eye, and the wet edge along the lower lid */}
+            <g clipPath={`url(#${id('open')})`} pointerEvents="none">
+              <path d={g.upper} fill="none" stroke="#000" strokeWidth={30} opacity={0.42} filter={`url(#${id('blur')})`} />
+              <path d={g.opening} fill="none" stroke="#000" strokeWidth={8} opacity={0.3} filter={`url(#${id('soft')})`} />
+              <path d={g.lower} fill="none" stroke="#e9c5bb" strokeWidth={7.5} opacity={0.75} />
+              <path d={g.lower} fill="none" stroke="#fff" strokeWidth={1} opacity={0.5} transform="translate(0 -3.4)" />
+            </g>
+
             {/* third eyelid at the inner corner */}
             <g {...part(partKey(side, 'THIRD_EYELID'), t('vision.part.THIRD_EYELID'))}>
               <g clipPath={has('THIRD_EYELID', 'CHERRY_EYE') ? undefined : `url(#${id('open')})`}>
@@ -217,8 +240,8 @@ function Eye({ side, cat, adultIris, blue, closed, state, uid, part }: {
             {/* eyelids: dark pigmented margin, lashes on a dog's upper lid */}
             <g {...part(partKey(side, 'EYELIDS'), t('vision.part.EYELIDS'))}>
               {has('EYELIDS', 'ECTROPION') && <path d={`M ${g.med} C ${g.low}, ${g.lat} C ${g.droopBack}, ${g.med} Z`} fill="#d65f69" opacity={0.9} />}
-              <path d={g.upper} fill="none" stroke={lid} strokeWidth={has('EYELIDS', 'ENTROPION') ? 7 : 4.5} strokeLinecap="round" />
-              <path d={lowerLid} fill="none" stroke={lid} strokeWidth={has('EYELIDS', 'ENTROPION') ? 7 : 4} strokeLinecap="round" />
+              <path d={g.upper} fill="none" stroke={`url(#${id('lid')})`} strokeWidth={has('EYELIDS', 'ENTROPION') ? 11 : 8} strokeLinecap="round" />
+              <path d={lowerLid} fill="none" stroke={lid} strokeWidth={has('EYELIDS', 'ENTROPION') ? 9 : 5.5} strokeLinecap="round" />
               {!cat && Array.from({ length: 12 }, (_, k) => {
                 const tt = 0.2 + k * 0.055;
                 const x = (1 - tt) ** 3 * g.lat[0] + 3 * (1 - tt) ** 2 * tt * 92 + 3 * (1 - tt) * tt ** 2 * 216 + tt ** 3 * g.med[0];
@@ -244,6 +267,7 @@ export function VisionTab({ pet }: { pet: PetRow }) {
   const { t, locale } = useApp();
   const uid = useId().replace(/:/g, '');
   const cat = pet.species === 'CAT';
+  const coat = coatColour(cat ? 'CAT' : 'DOG', pet.color);
   const months = ageMonths(pet.date_of_birth);
   const { stage, blue } = eyeAge(pet.species, months);
   const colour = pet.eye_color ?? defaultEyeColor(pet.species);
@@ -304,7 +328,7 @@ export function VisionTab({ pet }: { pet: PetRow }) {
             {(['OD', 'OS'] as EyeSide[]).map((side) => (
               <figure key={side} dir={locale === 'ar' ? 'rtl' : 'ltr'}>
                 <Eye
-                  side={side} cat={cat} adultIris={eyeHex(colour, side)} blue={blue} closed={stage === 'CLOSED'} state={state} uid={uid} part={part}
+                  side={side} cat={cat} coat={coat} adultIris={eyeHex(colour, side)} blue={blue} closed={stage === 'CLOSED'} state={state} uid={uid} part={part}
                 />
                 <figcaption>{t(`vision.eye${side}`)}</figcaption>
                 <ul className="eye-parts">

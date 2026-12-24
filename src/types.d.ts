@@ -9,3 +9,8 @@ declare module 'sql.js/dist/sql-asm.js' {
   const init: typeof initSqlJs;
   export default init;
 }
+
+declare module '*.webp' {
+  const url: string;
+  export default url;
+}

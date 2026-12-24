@@ -5,11 +5,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useQuery } from '../lib/app';
 import { getAppointment, getPet, getVisit, ownerPets, ownersByPhone, quickPatient, saveIntake, takePatient, waitingQueue, type IntakeInput, type QueueRow } from '../db/repo';
-import { Badge, Confirm, Field, Icon, Meta, PetAlerts, PetAvatar, Section, rowProps } from '../components/ui';
+import { Badge, Confirm, Field, Icon, Meta, PetAlerts, PetAvatar, Section, SpeciesPicker, rowProps } from '../components/ui';
 import { PageHead } from '../components/Layout';
 import { PatientAside } from '../components/PatientAside';
 import { ExamEditor, examDraftOf, examFieldsOf, type ExamDraft } from '../components/Exam';
-import { SPECIES, URGENCIES, VISIT_TYPES, type Species, type Urgency, type VisitType } from '../db/types';
+import { URGENCIES, VISIT_TYPES, type Species, type Urgency, type VisitType } from '../db/types';
 
 /** The intake fields, shared by the pre-diagnosis screen and the top of the vet's visit form. */
 export interface IntakeDraft {
@@ -117,12 +117,10 @@ export function NewPatientForm({ onDone, onCancel }: { onDone: (petId: string) =
         <Field label={t('intake.petName')}>
           <input type="text" required value={petName} onChange={(e) => setPetName(e.target.value)} />
         </Field>
-        <Field label={t('pets.species')}>
-          <select value={species} onChange={(e) => setSpecies(e.target.value as Species)}>
-            {SPECIES.map((sp) => <option key={sp} value={sp}>{t(`species.${sp}`)}</option>)}
-          </select>
-        </Field>
       </div>
+      <Field label={t('pets.species')} group>
+        <SpeciesPicker value={species} onChange={setSpecies} />
+      </Field>
       </Section>
       <div className="actionbar">
         <button type="button" className="btn" onClick={onCancel}>{t('common.cancel')}</button>

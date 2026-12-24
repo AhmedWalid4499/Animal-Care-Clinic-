@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Archive, Ban, Bell, Bird, Building2, CalendarDays, Cat, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cloud, Database, Dog, Download, Ellipsis,
   Eye, EyeOff, FileText, HardDriveDownload, House, KeyRound, Languages, LogOut, Mail, MessageCircle, Monitor, MonitorSmartphone, Moon, PawPrint, Pencil, Phone,
@@ -8,6 +8,8 @@ import {
   TriangleAlert, Truck, Video, Zap, Menu as MenuIcon, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useQuery } from '../lib/app';
+import { SPECIES_PHOTO } from '../lib/animals';
+import { SPECIES, type Species } from '../db/types';
 import { searchPets, type PetOption } from '../db/repo';
 import { openWhatsApp } from '../lib/whatsapp';
 import { isDesktop, pdfName, platform } from '../lib/platform';
@@ -34,7 +36,25 @@ export function Icon({ name }: { name: string }) {
 }
 
 export function PetAvatar({ photo, species, size }: { photo?: string | null; species: string; size?: 'sm' }) {
-  return <span className={`avatar ${size ?? ''} sp-${species}`}>{photo ? <img src={photo} alt="" /> : <Icon name={species} />}</span>;
+  const src = photo || SPECIES_PHOTO[species];
+  return <span className={`avatar ${size ?? ''} sp-${species}`}>{src ? <img src={src} alt="" /> : <Icon name={species} />}</span>;
+}
+
+/** Pick a species by its picture (pet form, pre-diagnosis). */
+export function SpeciesPicker({ value, onChange }: { value: Species; onChange: (s: Species) => void }) {
+  const { t } = useApp();
+  const name = useId();
+  return (
+    <div className="species-picker" role="radiogroup" aria-label={t('pets.species')}>
+      {SPECIES.map((s) => (
+        <label key={s} className={value === s ? 'on' : ''}>
+          <input type="radio" name={name} checked={value === s} onChange={() => onChange(s)} />
+          <PetAvatar species={s} />
+          <span>{t(`species.${s}`)}</span>
+        </label>
+      ))}
+    </div>
+  );
 }
 
 /** Patient alerts as chips: dangers red, chronic conditions amber, each with its own icon and words. Renders nothing without alerts. */

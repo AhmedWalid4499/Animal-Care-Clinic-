@@ -3,12 +3,12 @@ import { get } from '../db/core';
 import { useApp, useQuery } from '../lib/app';
 import { auditLogin, getSettings, login } from '../db/repo';
 import { DEFAULT_LOGINS } from '../db/seed';
+import group from '../assets/animals/group.webp';
 import { Icon } from '../components/ui';
 import { platform } from '../lib/platform';
 import { checkServer, normaliseUrl, onlineLogin, rememberedUser, resumeSync, serverFixed, serverUrl, setServerUrl, takeRevokedNotice } from '../sync/engine';
 
 const LAST_EMAIL = 'login:lastEmail';
-const ANIMALS = ['DOG', 'CAT', 'RABBIT', 'BIRD', 'REPTILE'] as const;
 
 function readLastEmail() {
   try {
@@ -132,17 +132,17 @@ export function Login({ firstRun }: { firstRun: boolean }) {
 
   return (
     <div className="login">
-      <div className="login-animals" aria-hidden="true">{ANIMALS.map((a) => <Icon key={a} name={a} />)}</div>
+      <div className="login-side">
+        {settings.logo_url ? <img className="login-logo" src={settings.logo_url} alt={name} /> : <b className="login-name">{name}</b>}
+        <img className="login-animals" src={group} alt="" width={1613} height={760} />
+      </div>
       <div className="login-card">
         <form onSubmit={submit} noValidate={false}>
           <div className="login-top">
-            {settings.logo_url ? <span className="logo-plate"><img src={settings.logo_url} alt={name} /></span> : <b className="login-name">{name}</b>}
+            <h1>{t(greetingKey())}</h1>
             <button type="button" className="btn sm" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}>{t('app.language')}</button>
           </div>
-          <div>
-            <h1>{t(greetingKey())}</h1>
-            <p className="muted">{t('login.subtitle')}</p>
-          </div>
+          <p className="muted login-sub">{t('login.subtitle')}</p>
 
           <div key={shake} className={`fields ${shake ? 'shake' : ''}`}>
             <label className="field">
@@ -236,8 +236,8 @@ export function Login({ firstRun }: { firstRun: boolean }) {
             </div>
           )}
         </form>
+        <small className="login-foot">{[name, settings.address, settings.phone].filter(Boolean).map((x) => <bdi key={x}>{x}</bdi>)}</small>
       </div>
-      <small className="login-foot">{[name, settings.address, settings.phone].filter(Boolean).map((x) => <bdi key={x}>{x}</bdi>)}</small>
     </div>
   );
 }

@@ -575,7 +575,7 @@ await app.close();
   db.close();
 }
 ({ app, win } = await launch());
-const loginLogo = await win.locator('.login .logo-plate img').first().isVisible();
+const loginLogo = await win.locator('.login-logo').first().isVisible();
 await signIn(win);
 const sideLogo = await win.locator('.side .logo-plate img').evaluate((img) => img.complete && img.naturalWidth > 0);
 await flushWait();
