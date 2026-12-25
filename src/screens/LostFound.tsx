@@ -16,7 +16,6 @@ const mapUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${la
 
 export function LostFound() {
   const { t, fmt, user, locale } = useApp();
-  const nav = useNavigate();
   const [sp] = useSearchParams();
   const open = sp.get('open');
   const reports = useQuery(foundReports);
@@ -30,37 +29,55 @@ export function LostFound() {
         {reports.map((r) => (
           <li key={r.id} className={`found-item ${r.status === 'NEW' ? 'new' : 'handled'} ${open === r.id ? 'open' : ''}`}>
             <PetAvatar photo={r.photo_url} species={r.species} />
-            <div>
-              <div className="row">
-                <b className="big-name"><a href={`#/pets/${r.pet_id}`}>{r.pet_name}</a></b>
-                <Badge kind={r.status === 'NEW' ? 'bad' : 'ok'}>{t(`lostFound.status.${r.status}`)}</Badge>
-                <span className="muted small">{fmt.dateTime(r.reported_at)}</span>
+            <div className="found-main">
+              <div className="found-top">
+                <div>
+                  <div className="row">
+                    <b className="big-name"><a href={`#/pets/${r.pet_id}`}>{r.pet_name}</a></b>
+                    <Badge kind={r.status === 'NEW' ? 'bad' : 'ok'}>{t(`lostFound.status.${r.status}`)}</Badge>
+                  </div>
+                  <div className="muted small">{fmt.dateTime(r.reported_at)}</div>
+                </div>
+                {r.status === 'NEW' && <button className="btn primary mark-handled" onClick={() => markFoundHandled(r.id, user?.id ?? null)}><Icon name="check" /> {t('lostFound.markHandled')}</button>}
               </div>
-              <div className="small">
-                {t('lostFound.owner')}: {r.owner_name ? <a href={`#/owners/${r.owner_id ?? ''}`}>{r.owner_name}</a> : '—'} <OwnerCode code={r.owner_code} plain />{' '}
-                {r.owner_phone && <span className="ltr muted">{r.owner_phone}</span>}
-              </div>
-              <div className="small">
-                {r.lat != null && r.lng != null
-                  ? <><Icon name="pin" /> {t('lostFound.location')} <span className="ltr muted">{r.lat.toFixed(5)}, {r.lng.toFixed(5)}</span>{r.accuracy_m != null ? <span className="muted"> (±{Math.round(r.accuracy_m)} m)</span> : null}</>
-                  : <span className="muted">{t('lostFound.noLocation')}</span>}
-              </div>
-              {(r.finder_name || r.finder_phone) && (
-                <div className="small">{t('lostFound.finder')}: {r.finder_name ?? ''} {r.finder_phone && <span className="ltr">{r.finder_phone}</span>}</div>
-              )}
-              {r.message && <p className="found-msg small" dir="auto">{r.message}</p>}
+              {r.message && <p className="found-msg" dir="auto">{r.message}</p>}
+              {/* Each way to reach someone sits beside the person or place it is about. */}
+              <dl className="found-who">
+                <div>
+                  <dt>{t('lostFound.owner')}</dt>
+                  <dd>
+                    {r.owner_name ? <a href={`#/owners/${r.owner_id ?? ''}`}><b>{r.owner_name}</b></a> : '—'} <OwnerCode code={r.owner_code} plain />
+                    {r.owner_phone && <div className="muted small"><bdi>{r.owner_phone}</bdi></div>}
+                  </dd>
+                  {r.owner_phone && (
+                    <dd className="act">
+                      <a className="btn" href={telUrl(r.owner_phone)} aria-label={t('lostFound.callOwner')}><Icon name="phone" /> {t('common.call')}</a>
+                      <WaButton phone={r.owner_whatsapp || r.owner_phone}
+                        text={t('lostFound.waOwnerText', { owner: r.owner_name ?? '', pet: r.pet_name, clinic, map: r.lat != null && r.lng != null ? mapUrl(r.lat, r.lng) : '' })} />
+                    </dd>
+                  )}
+                </div>
+                {(r.finder_name || r.finder_phone) && (
+                  <div>
+                    <dt>{t('lostFound.finder')}</dt>
+                    <dd>
+                      {r.finder_name && <b><bdi>{r.finder_name}</bdi></b>}
+                      {r.finder_phone && <div className="muted small"><bdi>{r.finder_phone}</bdi></div>}
+                    </dd>
+                    {r.finder_phone && <dd className="act"><a className="btn" href={telUrl(r.finder_phone)} aria-label={t('lostFound.callFinder')}><Icon name="phone" /> {t('common.call')}</a></dd>}
+                  </div>
+                )}
+                <div>
+                  <dt>{t('lostFound.location')}</dt>
+                  <dd>
+                    {r.lat != null && r.lng != null
+                      ? <><bdi>{r.lat.toFixed(5)}, {r.lng.toFixed(5)}</bdi>{r.accuracy_m != null && <div className="muted small"><bdi>±{Math.round(r.accuracy_m)} m</bdi></div>}</>
+                      : <span className="muted">{t('lostFound.noLocation')}</span>}
+                  </dd>
+                  {r.lat != null && r.lng != null && <dd className="act"><button className="btn open-map" onClick={() => platform.openExternal(mapUrl(r.lat!, r.lng!))}><Icon name="pin" /> {t('lostFound.openMap')}</button></dd>}
+                </div>
+              </dl>
               {r.status === 'HANDLED' && <div className="faint small"><Icon name="check" /> {t('lostFound.handledBy', { name: r.handled_by_name ?? '—', when: fmt.dateTime(r.handled_at) })}</div>}
-            </div>
-            <div className="row" style={{ justifyContent: 'flex-end', maxWidth: 360 }}>
-              {r.lat != null && r.lng != null && <button className="btn sm primary open-map" onClick={() => platform.openExternal(mapUrl(r.lat!, r.lng!))}><Icon name="send" /> {t('lostFound.openMap')}</button>}
-              {r.owner_phone && <a className="btn sm" href={telUrl(r.owner_phone)}><Icon name="phone" /> {t('lostFound.callOwner')}</a>}
-              {r.owner_phone && (
-                <WaButton small phone={r.owner_whatsapp || r.owner_phone} label={t('lostFound.waOwner')}
-                  text={t('lostFound.waOwnerText', { owner: r.owner_name ?? '', pet: r.pet_name, clinic, map: r.lat != null && r.lng != null ? mapUrl(r.lat, r.lng) : '' })} />
-              )}
-              {r.finder_phone && <a className="btn sm" href={telUrl(r.finder_phone)}><Icon name="phone" /> {t('lostFound.callFinder')}</a>}
-              {r.status === 'NEW' && <button className="btn sm mark-handled" onClick={() => markFoundHandled(r.id, user?.id ?? null)}><Icon name="check" /> {t('lostFound.markHandled')}</button>}
-              <button className="btn ghost sm" onClick={() => nav(`/pets/${r.pet_id}`)}>{t('lostFound.openPet')}</button>
             </div>
           </li>
         ))}
@@ -113,7 +130,7 @@ export function PetTag() {
       ) : (
         <>
           <p className="muted no-print" style={{ maxWidth: '70ch' }}>{t('tag.howTo')}</p>
-          <p className="no-print small"><a className="ltr tag-link" href={url} onClick={(e) => { e.preventDefault(); platform.openExternal(url); }}>{url}</a></p>
+          <p className="no-print"><a className="tag-link" href={url} onClick={(e) => { e.preventDefault(); platform.openExternal(url); }}>{t('tag.openHere')}</a></p>
           <div className="sheet-wrap">
             <div className="sheet a5 tag-sheet">
               <div className="tags">

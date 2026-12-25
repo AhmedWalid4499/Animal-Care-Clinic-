@@ -33,12 +33,13 @@ function loadText() {
   const pick = (d) => ({
     ...d.portal.page, species: d.species, sex: d.sex, visitType: d.visitType, petStatus: d.petStatus, ageValue: d.pets.ageValue,
     xray: { region: d.xray.region, view: d.xray.view, opt: d.xray.opt, left: d.xray.left, right: d.xray.right, title: d.xray.title },
-    labReq: { title: d.labReq.title }, labTests,
+    labReq: { title: d.labReq.title }, labTests, credits: d.howto.credits, creditsHint: d.howto.creditsHint,
   });
   const read = (l) => JSON.parse(fs.readFileSync(path.join(here, '..', 'src', 'i18n', `${l}.json`), 'utf8'));
   return { ar: pick(read('ar')), en: pick(read('en')) };
 }
 const TEXT = loadText();
+const CREDITS = JSON.parse(fs.readFileSync(path.join(here, '..', 'src', 'lib', 'photo-credits.json'), 'utf8'));
 
 // ---------------------------------------------------------------- data
 /** The owner whose page link this is (active owners only), or null. Also used by "Call the clinic" (server/index.mjs). */
@@ -316,7 +317,7 @@ const fontDir = path.join(here, '..', 'node_modules', '@fontsource', 'ibm-plex-s
 const FONTS = new Set(['arabic-400', 'arabic-600', 'latin-400', 'latin-600']);
 const baseHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff' };
 
-/** Handles /o/… and /o-font/…; returns false for anything else. */
+/** Handles /o/…, /o-font/… and /o-img/…; returns false for anything else. */
 export async function handleOwnerPage(pool, req, res, url, hooks = {}) {
   const p = url.pathname;
   const font = /^\/o-font\/([a-z]+-\d00)\.woff2$/.exec(p);
@@ -325,6 +326,13 @@ export async function handleOwnerPage(pool, req, res, url, hooks = {}) {
     if (!fs.existsSync(file)) return notFound(res);
     res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=31536000, immutable' });
     fs.createReadStream(file).pipe(res);
+    return true;
+  }
+  // The animals' photographs (src/assets/animals, the same as in the app; credits on My details).
+  const img = /^\/o-img\/(group|dog|cat|rabbit|bird|reptile|turtle|hamster)\.webp$/.exec(p);
+  if (img) {
+    res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+    fs.createReadStream(path.join(here, '..', 'src', 'assets', 'animals', `${img[1]}.webp`)).pipe(res);
     return true;
   }
   const m = /^\/o\/([^/]+)(\/data|\/live|\/calendar\.ics|\/manifest\.webmanifest|\/a\/([^/]+)\.ics|\/f\/([^/]+)|\/doc\/(rx|req|consent)\/([^/]+)|\/slots|\/book|\/consent\/([^/]+)\/upload)?\/?$/.exec(p);
@@ -602,7 +610,7 @@ function page(res, owner, status, token) {
     'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
   // The manifest link carries the token (already checked against TOKEN), so "Add to Home Screen" opens this owner's page.
-  const html = pageHtml({ nonce, text: json(TEXT), found: !!owner });
+  const html = pageHtml({ nonce, text: json(TEXT), found: !!owner, credits: json(CREDITS) });
   res.end(owner ? html.replace('href="manifest.webmanifest"', `href="/o/${token}/manifest.webmanifest"`) : html.replace('<link rel="manifest" href="manifest.webmanifest">\n', ''));
   return true;
 }
