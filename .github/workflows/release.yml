@@ -37,8 +37,12 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
 
+  # No release goes out to the installed apps unless the full test suites pass.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   publish:
-    needs: [version, windows, macos]
+    needs: [version, windows, macos, tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
