@@ -114,7 +114,7 @@ WhatsApp click-to-chat: `https://wa.me/<E164>?text=<encoded>` with templates in 
 - Minimum fields to save a visit: pet, date, type. Everything else optional.
 
 ## Working agreement
-- Branch per screen (`feat/04-pet-record`), PR to `main`; CI builds the Windows exe and the Mac dmg per PR — both must be green. Merging to `main` ships the update to every installed app.
+- Branch per screen (`feat/04-pet-record`), PR to `main`; CI builds the Windows exe and the Mac dmg and runs the walkthrough, acceptance and sync tests per PR (`.github/workflows/tests.yml`) — all must be green. Merging to `main` ships the update to every installed app; `release.yml` runs the same tests again and publishes nothing if one fails.
 - Commit as `Ahmed El-Bourgy <ahmedwalid4499@gmail.com>`.
 - `npm run typecheck`, `npm run walkthrough`, `npm run acceptance` and `npm run sync-test` (needs a local Postgres; see the script header) must pass before any PR.
 - Seed: `src/db/seed.ts` loads users, vaccine types, price items, clinic settings from `DATABASE.md` on a fresh database. Demo data only behind `SEED_DEMO=1` (and in the browser prototype).
