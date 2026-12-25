@@ -614,15 +614,21 @@ if (!app.requestSingleInstanceLock() && !isSmoke) {
       return;
     }
     if (isSmoke) {
-      // CI check: load the UI, wait for the login screen, exit 0.
-      win.webContents.once('did-finish-load', () => {
-        setTimeout(() => {
-          win.webContents
-            .executeJavaScript('document.body.innerText.length')
-            .then((n) => app.exit(n > 0 ? 0 : 2))
-            .catch(() => app.exit(3));
-        }, 4000);
-      });
+      // CI check: load the UI, wait for the login screen (a runner without a GPU can take a while), exit 0.
+      const until = Date.now() + 40_000;
+      const look = () =>
+        win.webContents
+          .executeJavaScript(
+            "({ login: (document.querySelector('.login')?.innerText ?? '').trim().length, splash: !!document.getElementById('splash'), text: document.body.innerText.slice(0, 300) })",
+          )
+          .then((seen) => {
+            if (seen.login > 0) return app.exit(0);
+            if (Date.now() < until) return setTimeout(look, 500);
+            console.error(`SMOKE no login screen: ${JSON.stringify(seen)}`);
+            app.exit(2);
+          })
+          .catch(() => app.exit(3));
+      win.webContents.once('did-finish-load', look);
     }
   });
   app.on('second-instance', () => showMain());
