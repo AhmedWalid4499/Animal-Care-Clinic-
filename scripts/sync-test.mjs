@@ -1007,9 +1007,9 @@ await step('phase6: owner page', async () => {
   await go(B, `#/owners/${ownerId}`);
   await B.win.locator('.create-owner-page').click();
   await B.win.waitForSelector('.owner-page .qr');
-  const url = (await B.win.locator('.owner-page-link').innerText()).trim();
+  const url = await B.win.locator('.owner-page-link').getAttribute('href');
   const token = url.split('/o/')[1];
-  const doctorCanReplace = await B.win.locator('.replace-owner-page').count();
+  const doctorCanReplace = await B.win.locator('.owner-page-more').count();
   await B.win.screenshot({ path: path.join(out, 'B-owner-page-qr.png'), fullPage: true });
   const onServer = await until(async () => (await pool.query("SELECT 1 FROM rows WHERE tbl = 'owners' AND id = $1 AND data->>'portal_token' = $2", [ownerId, token])).rowCount === 1, 10_000);
   const html = await fetch(url);
@@ -1069,7 +1069,7 @@ await step('phase6: owner page', async () => {
   const rxMs = Date.now() - t0;
   const liveDot = await phonePage.locator('.status.on').count();
   await phonePage.screenshot({ path: path.join(out, 'owner-page-4-prescriptions-ar.png'), fullPage: true });
-  await tab('pets');
+  await tab(`pet:${pet.id}`);
   const dxOnPets = (await phonePage.locator('main').innerText()).includes(DX);
   const labsInDb = Number((await pool.query("SELECT COUNT(*) n FROM rows WHERE tbl = 'lab_results' AND NOT deleted AND data->>'pet_id' = $1", [String(pet.id)])).rows[0].n);
   const labsOnPage = labsInDb ? (await phonePage.locator('details.labday').count()) > 0 && /Creatinine|BUN/.test(await phonePage.locator('main').innerText()) : true;
@@ -1259,7 +1259,8 @@ await step('phase6: owner page', async () => {
   const refused = await api('/api/sync/push', { changes: [{ tbl: 'owners', id: ownerId, op: 'upsert', cols: { portal_token: 'x'.repeat(22) }, at: nowIso() }] }, tokens.doctor);
   // The admin replaces the code (a lost card): the old link stops at once, and the open page says so.
   await go(A, `#/owners/${ownerId}`);
-  await A.win.locator('.replace-owner-page').click();
+  await A.win.locator('.owner-page-more').click();
+  await A.win.locator('.owner-page [role=menuitem]').first().click();
   await A.win.locator('.dialog .btn.danger').click();
   const replaced = await until(async () => {
     const r = (await pool.query("SELECT data->>'portal_token' t FROM rows WHERE tbl = 'owners' AND id = $1", [ownerId])).rows[0];
@@ -1296,7 +1297,7 @@ await step('collar tag: lost & found', async () => {
   await go(B, `#/pets/${pet.id}/tag`);
   await B.win.locator('.create-tag').click();
   await B.win.waitForSelector('.tag-sheet .qr');
-  const tagUrl = (await B.win.locator('.tag-link').innerText()).trim();
+  const tagUrl = await B.win.locator('.tag-link').getAttribute('href');
   await B.win.screenshot({ path: path.join(out, 'B-collar-tag.png'), fullPage: true });
   const onServer = await until(async () => (await pool.query("SELECT 1 FROM rows WHERE tbl = 'pets' AND id = $1 AND data->>'tag_token' = $2", [pet.id, tagUrl.split('/t/')[1]])).rowCount === 1, 10_000);
   // Someone finds the pet and scans the collar with their phone (location allowed).

@@ -747,8 +747,9 @@ await step('working hours', async () => {
   await win.waitForSelector('text=The clinic is closed on Friday');
   await shot('appointments-closed-day');
   await go(`#/appointments?view=day&date=${nextDay(6)}`);
-  const firstHour = await win.locator('.slot .h').first().innerText();
-  const lastHour = await win.locator('.slot .h').last().innerText();
+  // .off rows only make room for a booking outside the hours (the demo request for tomorrow at 19:20, on a Friday).
+  const firstHour = await win.locator('.slot:not(.off) .h').first().innerText();
+  const lastHour = await win.locator('.slot:not(.off) .h').last().innerText();
   if (firstHour !== '10:00' || lastHour !== '18:00') throw new Error(`Saturday rows ${firstHour}–${lastHour}, expected 10:00–18:00`);
   await go(`#/appointments?view=week&date=${nextDay(5)}`);
   await win.locator('.week .day.closed').first().waitFor();

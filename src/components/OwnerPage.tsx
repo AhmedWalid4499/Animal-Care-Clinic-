@@ -8,7 +8,7 @@ import { createOwnerPage, disableOwnerPage, getOwner, getSettings, ownerPets, re
 import type { Owner } from '../db/types';
 import { serverUrl } from '../sync/engine';
 import { platform } from '../lib/platform';
-import { Confirm, Icon, SavePdfButton, WaButton, SheetAddress } from './ui';
+import { Confirm, Icon, Menu, SavePdfButton, WaButton, SheetAddress } from './ui';
 
 export const ownerPageUrl = (token: string, base = publicBase()) => (base ? `${base}/o/${token}` : null);
 
@@ -32,14 +32,20 @@ export function OwnerPageSection({ owner }: { owner: Owner }) {
       await navigator.clipboard.writeText(url);
       toast(t('portal.copied'));
     } catch {
-      /* clipboard blocked: the link is selectable */
+      /* clipboard blocked: the link can still be opened or sent */
     }
   };
 
   return (
     <section className="section owner-page">
       <header>
-        <h2>{t('portal.title')}</h2>
+        <h2><Icon name="qr" />{t('portal.title')}</h2>
+        {url && isAdmin && (
+          <Menu iconOnly icon="more" className="sm owner-page-more" label={t('common.more')} items={[
+            { label: t('portal.replace'), icon: 'qr', onClick: () => setConfirm('replace') },
+            { label: t('portal.disable'), icon: 'x', danger: true, onClick: () => setConfirm('disable') },
+          ]} />
+        )}
       </header>
       {!base ? (
         <p className="note">{t('portal.needsServer')}</p>
@@ -53,22 +59,12 @@ export function OwnerPageSection({ owner }: { owner: Owner }) {
       ) : (
         <div className="owner-page-body">
           <QrCode text={url} label={t('portal.title')} />
-          <div className="owner-page-side">
-            <p className="muted small">{t('portal.intro')}</p>
-            <a className="owner-page-link ltr" href={url} onClick={(e) => { e.preventDefault(); platform.openExternal(url); }}>{url}</a>
-            <p className="faint small">{t('portal.syncNote')}</p>
-            <div className="row">
-              <button className="btn sm primary" onClick={() => nav(`/owners/${owner.id}/card`)}><Icon name="print" /> {t('portal.printCard')}</button>
-              <WaButton small label={t('portal.send')} phone={owner.whatsapp || owner.phone} text={t('wa.portal', { owner: owner.full_name, clinic, link: url })} />
-              <button className="btn sm" onClick={() => void copy()}><Icon name="clipboard" /> {t('portal.copyLink')}</button>
-              <button className="btn sm ghost" onClick={() => platform.openExternal(url)}><Icon name="eye" /> {t('portal.open')}</button>
-            </div>
-            {isAdmin && (
-              <div className="row">
-                <button className="btn sm ghost replace-owner-page" onClick={() => setConfirm('replace')}>{t('portal.replace')}</button>
-                <button className="btn sm ghost" onClick={() => setConfirm('disable')}>{t('portal.disable')}</button>
-              </div>
-            )}
+          <a className="owner-page-link" href={url} onClick={(e) => { e.preventDefault(); platform.openExternal(url); }}>{t('portal.openHere')}</a>
+          <p className="muted small">{t('portal.intro')}</p>
+          <div className="owner-page-actions">
+            <button className="btn primary" onClick={() => nav(`/owners/${owner.id}/card`)}><Icon name="print" /> {t('portal.printCard')}</button>
+            <WaButton label={t('portal.send')} phone={owner.whatsapp || owner.phone} text={t('wa.portal', { owner: owner.full_name, clinic, link: url })} />
+            <button className="btn" onClick={() => void copy()}><Icon name="clipboard" /> {t('portal.copyLink')}</button>
           </div>
         </div>
       )}

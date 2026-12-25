@@ -753,7 +753,7 @@ const server = http.createServer(async (req, res) => {
     // The built-in How to use videos (the lab module guides, server/videos.mjs). Public, like the app's own files.
     if (url.pathname.startsWith('/how-to/') && sendBuiltinVideo(req, res, url.pathname.slice('/how-to/'.length))) return;
     // An owner's page from their QR code (server/portal.mjs): public, the link itself is the key.
-    if ((url.pathname.startsWith('/o/') || url.pathname.startsWith('/o-font/')) && (await handleOwnerPage(pool, req, res, url, {
+    if ((url.pathname.startsWith('/o/') || url.pathname.startsWith('/o-font/') || url.pathname.startsWith('/o-img/')) && (await handleOwnerPage(pool, req, res, url, {
       // An owner booked online (server/booking.mjs): devices pull the appointment, open owner pages refresh, staff are told.
       afterBooking: (clinicId, notifications) => {
         broadcast(clinicId, { type: 'changed' });

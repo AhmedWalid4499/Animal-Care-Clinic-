@@ -569,13 +569,16 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--accent);
 .appt.REQUESTED, .chip.REQUESTED { background: var(--warn-soft); border: 1px dashed var(--warn); }
 
 /* ---------- pet record: eleven tabs in four named groups ---------- */
-.tabs.grouped { gap: 0; flex-wrap: wrap; border-bottom: 0; }
-.tab-group { padding-inline: 16px; }
+/* The pet record's tabs look like the buttons they are. */
+.tabs.grouped { gap: 0; flex-wrap: wrap; border-bottom: 0; padding: 14px var(--pad); row-gap: 12px; }
+.tab-group { padding-inline: 14px; }
 .tab-group:first-child { padding-inline-start: 0; }
 .tab-group + .tab-group { border-inline-start: 1px solid var(--rule); }
-.tab-group > .tab-label { display: block; padding-top: 10px; font-size: var(--t-s); color: var(--ink-3); }
-.tab-group > div { display: flex; gap: 16px; }
-.tab-group button { padding: 4px 0 10px; }
+.tab-group > .tab-label { display: block; margin-bottom: 6px; font-size: var(--t-s); color: var(--ink-3); }
+.tab-group > div { display: flex; gap: 6px; }
+.tab-group button { min-height: 36px; padding: 0 10px; border: 1px solid var(--rule-2); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: var(--t-s); }
+.tab-group button:hover { background: var(--bg-2); }
+.tab-group button.on, .tab-group button.on:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .panel > .tab-enter > :not(ul, .tablewrap, .chart, .tl, .upload, .section, section, .empty, .rx-archive) { padding-inline: var(--pad); }
 .panel > .tab-enter > :not(ul, .tablewrap, .upload, section, .tl, .empty):first-child { padding-top: 16px; }
 .panel > .tab-enter > .tablewrap { margin: 0; }
@@ -629,10 +632,15 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--accent);
 
 /* ---------- lost and found ---------- */
 .big-name { font-size: var(--t-l); }
-.found-list .found-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 16px var(--pad); }
-.found-list .found-item.new { background: var(--bad-soft); }
+.found-list .found-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; padding: 20px var(--pad); }
 .found-list .found-item.open { background: var(--accent-soft); }
-.found-list .found-msg { margin-top: 8px; padding: 8px 12px; background: var(--bg-2); border-radius: var(--r); }
+.found-list .found-msg { margin-top: 12px; padding: 10px 14px; background: var(--bg-2); border-radius: var(--r); }
+.found-list .found-item.open .found-msg { background: var(--bg); }
+.found-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.found-who { margin: 12px 0 0; }
+.found-who > div { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; min-height: 58px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.found-who dt { color: var(--ink-3); font-size: var(--t-s); }
+.found-who .act { display: flex; gap: 8px; }
 
 /* ---------- people ---------- */
 .page > .people-grid { padding: 4px var(--pad); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--r-l); }
@@ -774,14 +782,13 @@ table.labs tr.flag td b { color: var(--bad); }
 .consent-copy img { display: block; max-width: 100%; max-height: 360px; margin-top: 10px; border: 1px solid var(--rule); border-radius: var(--r); }
 
 /* Owner page (change request 19 Nov): QR code section on Owner detail, and the printable QR card */
-.owner-page-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 14px; }
+.owner-page-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; margin-top: 14px; }
+.owner-page-body > p { text-align: center; max-width: 46ch; }
+.owner-page-actions { display: grid; gap: 8px; width: 100%; max-width: 360px; }
 .owner-page-empty { margin-top: 10px; }
 .owner-page-empty p { margin: 0 0 12px; max-width: 60ch; }
 .qr { display: block; border: 1px solid var(--rule); border-radius: var(--r); background: #fff; }
-.owner-page-link { display: block; font-size: var(--t-s); overflow-wrap: anywhere; margin: 4px 0 0; }
-@media (max-width: 640px) {
-  .owner-page-body { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-}
+.owner-page-link, .tag-link { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .report-options { gap: 10px; }
 .report-options label { display: inline-flex; align-items: center; gap: 6px; }
 .report-options input[type=date] { min-height: 36px; width: auto; }
@@ -1211,11 +1218,13 @@ button.msg-gutter { cursor: pointer; }
   .pagehead .actions > .menu-wrap > .btn.icon { width: var(--control); }
   .bottom-nav .popover { position: fixed; top: auto; bottom: calc(64px + env(safe-area-inset-bottom)); inset-inline: 12px; }
   .chat .composer textarea { font-size: var(--t-l); }
-  .found-list .found-item { grid-template-columns: auto minmax(0, 1fr); }
-  .found-list .found-item > :nth-child(3) { grid-column: 1 / -1; }
+  .found-list .found-main { display: contents; }
+  .found-list .found-main > * { grid-column: 1 / -1; margin-top: 0; }
+  .found-list .found-main > .found-top { grid-column: 2; flex-direction: column; }
+  .found-who > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .found-who dt { grid-column: 1 / -1; }
   .tasks li { grid-template-columns: 64px minmax(0, 1fr) auto; }
   .tasks li > .btn.ghost { grid-column: 3; }
-  .owner-page-body { justify-items: center; }
 }
 
 /* ---------- paper: A5 receipt and pet summary ---------- */
